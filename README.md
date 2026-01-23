@@ -1,2 +1,67 @@
-# madden-08-roster-browser
-an app to view and play with madden 08 rosters.
+![Madden](Madden08.API/images/docs/logo.png)
+# Madden 08 Web Editor ( & API)
+
+This project has evolved from a C# Class Library into a full-featured **Modern Web Application** for editing Madden 08 Franchise (`.fra`) and Roster (`.ros`) files.
+
+It provides a beautiful, user-friendly interface to manage your teams, players, coaches, and league settings, powered by a robust .NET 8 Backend.
+
+![React](https://img.shields.io/badge/Frontend-React_18-61DAFB?logo=react)
+![.NET](https://img.shields.io/badge/Backend-.NET_8.0-512BD4?logo=dotnet)
+![Status](https://img.shields.io/badge/Status-Active_Development-brightgreen)
+
+## ✨ Features
+
+### 🏈 Roster Management
+*   **Player Editor**: Full aesthetic editor for attributes, contracts, and biographical data.
+*   **Grid View**: Sortable, filterable list of all players (grouped by team or position).
+*   **Free Agency**: Sign free agents or release players effortlessly.
+
+### 🏟️ Franchise Tools
+*   **Team Editor**: Rename teams, manage salary caps, and view roster depth.
+*   **Coach Editor**: Hire/fire coaches and adjust their **Playbooks** (West Coast, Cover 2, etc.) and strategy sliders (Aggression, Run/Pass Split).
+*   **Stadium Renovator**: Rename stadiums and manage facility details.
+*   **Relocation**: Move teams to different cities with a simple dropdown.
+
+### 📅 League & Draft
+*   **Draft Board**: View the upcoming draft order and trade picks between teams.
+*   **Trade Center**: (Planned) Execute blockbuster player trades.
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+*   Windows 10/11 (Required for the native `tdbaccess.dll` integration)
+*   .NET 8.0 SDK
+*   Node.js (for Frontend)
+
+### Running the App
+We have provided a convenient "One-Click" script to launch both the Backend API and the Frontend UI.
+
+1.  Open PowerShell in the root directory.
+2.  Run:
+    ```powershell
+    .\start-app.ps1
+    ```
+3.  The browser will automatically open to `http://localhost:5173`.
+
+---
+
+## 🏗️ Architecture
+
+The solution consists of three main parts:
+
+1.  **`Madden08.API` (Core Library)**: The foundational C# library that interacts with the legacy `tdbaccess.dll` to read/write the binary file formats.
+2.  **`Madden08.Server` (Backend)**: An ASP.NET Core Web API that acts as the bridge, ensuring thread-safe access to the file and exposing RESTful endpoints.
+3.  **`madden-08-ui` (Frontend)**: A React + Vite Single Page Application (SPA) offering a modern, glassmorphism-inspired UI.
+
+---
+
+## 🤝 Credits & Origins
+
+This project utilizes the `tdbaccess.dll` files produced by **Artem Khassanov** ([https://www.artemkh.com/nhl/](https://www.artemkh.com/nhl/)). Without his foundational work parsing ease Trivial DB file structures, modern tools like this would not be possible.
+
+The core API wrapper was originally developed by **ozwolf-software** (`Madden08.API`), designed to provide a domain-driven approach to editing these files. This project expands on that goal by providing a complete user interface.
+
+## 📝 Developer Guide
+If you are an AI Agent or Developer looking to extend this project, please read the [AI Developer Guide](docs/AI_DEVELOPER_GUIDE.md) for critical details on Immutability, Locking, and X64 architecture requirements.
