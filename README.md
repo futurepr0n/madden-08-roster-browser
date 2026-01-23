@@ -45,6 +45,25 @@ We have provided a convenient "One-Click" script to launch both the Backend API 
     ```
 3.  The browser will automatically open to `http://localhost:5173`.
 
+### Building from Source
+
+If you want to build the project manually for deployment or development:
+
+#### Backend
+```powershell
+cd Madden08.Server
+dotnet restore
+dotnet build -c Release
+```
+*Note: Ensure `tdbaccess.dll` is present in the output directory.*
+
+#### Frontend
+```powershell
+cd madden-08-ui
+npm install
+npm run build
+```
+
 ---
 
 ## 🏗️ Architecture
