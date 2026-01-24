@@ -53,17 +53,69 @@ public class FileExplorerController : ControllerBase
         {
             var reader = new TeamLogoReader(filePath);
             var logos = reader.GetLogos();
-            
-            // Convert to base64 for frontend display
-            var result = logos.Select((item, index) => new 
+
+            var result = logos.Select(item => new
             {
-                Index = index,
-                Size = item.Data.Length,
-                Base64 = Convert.ToBase64String(item.Data),
-                HeaderHex = item.HeaderHex
+                Index = item.Index,
+                Size = item.Size,
+                Format = item.Format,
+                Width = item.Width,
+                Height = item.Height,
+                IsValid = item.IsValid,
+                ErrorMessage = item.ErrorMessage,
+                PNGBase64 = item.PNGData.Length > 0 ? Convert.ToBase64String(item.PNGData) : null,
+                RawBase64 = Convert.ToBase64String(item.RawData)
             }).ToList();
 
-            return Ok(result);
+            return Ok(new
+            {
+                TotalFound = result.Count,
+                ValidImages = result.Count(r => r.IsValid),
+                Logos = result
+            });
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, $"Error reading logos: {ex.Message}");
+        }
+    }
+
+    [HttpGet("explore/local")]
+    public IActionResult GetLocalLogos()
+    {
+        // ContentRootPath is usually .../Madden08.Server
+        // The file is in .../madden-08-roster-browser (the solution root)
+        var solutionRoot = Directory.GetParent(_env.ContentRootPath)?.FullName ?? _env.ContentRootPath;
+        var filePath = Path.Combine(solutionRoot, "UIS_LIB_TEAM_LOGOS.dat");
+
+        if (!System.IO.File.Exists(filePath))
+            return NotFound($"UIS_LIB_TEAM_LOGOS.dat not found in server directory: {filePath}");
+
+        try
+        {
+            var reader = new TeamLogoReader(filePath);
+            var logos = reader.GetLogos();
+
+            var result = logos.Select(item => new
+            {
+                Index = item.Index,
+                Size = item.Size,
+                Format = item.Format,
+                Width = item.Width,
+                Height = item.Height,
+                IsValid = item.IsValid,
+                ErrorMessage = item.ErrorMessage,
+                PNGBase64 = item.PNGData.Length > 0 ? Convert.ToBase64String(item.PNGData) : null,
+                RawBase64 = Convert.ToBase64String(item.RawData)
+            }).ToList();
+
+            return Ok(new
+            {
+                FilePath = filePath,
+                TotalFound = result.Count,
+                ValidImages = result.Count(r => r.IsValid),
+                Logos = result
+            });
         }
         catch (Exception ex)
         {

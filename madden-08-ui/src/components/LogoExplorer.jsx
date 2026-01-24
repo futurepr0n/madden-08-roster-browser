@@ -8,7 +8,11 @@ const LogoExplorer = () => {
     const [error, setError] = useState('');
 
     const handleFileChange = (e) => {
-        setFile(e.target.files[0]);
+        const selectedFile = e.target.files[0];
+        console.log('File selected:', selectedFile);
+        console.log('File name:', selectedFile?.name);
+        console.log('File type:', selectedFile?.type);
+        setFile(selectedFile);
         setError('');
         setLogos([]);
     };
@@ -48,7 +52,7 @@ const LogoExplorer = () => {
             }
 
             const logosData = await exploreRes.json();
-            setLogos(logosData);
+            setLogos(logosData.logos);
         } catch (err) {
             console.error(err);
             setError(err.message);
@@ -57,75 +61,163 @@ const LogoExplorer = () => {
         }
     };
 
+    const handleLoadLocal = async () => {
+        console.log('Loading local file...');
+        setUploading(true);
+        setError('');
+
+        try {
+            const exploreRes = await fetch('/api/files/explore/local');
+
+            console.log('Response status:', exploreRes.status);
+            console.log('Response ok:', exploreRes.ok);
+
+            if (!exploreRes.ok) {
+                const text = await exploreRes.text();
+                console.error('Load failed:', text);
+                throw new Error(`Load failed: ${text}`);
+            }
+
+            const data = await exploreRes.json();
+            console.log('API response:', data);
+
+            console.log(`Loaded ${data.ValidImages} valid logos from ${data.TotalFound} total entries`);
+
+            setLogos(data.logos || []);
+        } catch (err) {
+            console.error('Error loading local file:', err);
+            setError(err.message);
+        } finally {
+            setUploading(false);
+        }
+    };
+
+    const [selectedIndex, setSelectedIndex] = useState(null);
+
+    const handleSelect = (index) => {
+        setSelectedIndex(index);
+    };
+
+    const handleNext = () => {
+        if (selectedIndex !== null && selectedIndex < logos.length - 1) {
+            setSelectedIndex(selectedIndex + 1);
+        }
+    };
+
+    const handlePrev = () => {
+        if (selectedIndex !== null && selectedIndex > 0) {
+            setSelectedIndex(selectedIndex - 1);
+        }
+    };
+
     return (
-        <div style={{ padding: '20px' }}>
+        <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', height: '100vh' }}>
             <h1>Logo Explorer (UIS_LIB_TEAM_LOGOS.dat)</h1>
 
-            <div style={{ marginBottom: '20px', padding: '20px', border: '1px solid #ccc', borderRadius: '8px' }}>
-                <h3>Upload File</h3>
-                <input
-                    type="file"
-                    onChange={handleFileChange}
-                    accept=".dat"
-                    style={{ marginRight: '10px' }}
-                />
-                <button
-                    onClick={handleUpload}
-                    disabled={!file || uploading}
-                    style={{ padding: '8px 16px', cursor: 'pointer' }}
-                >
+            {/* Top Bar: Upload */}
+            <div style={{ padding: '10px', borderBottom: '1px solid #ccc', marginBottom: '10px' }}>
+                <input type="file" onChange={handleFileChange} accept=".dat,.DAT" style={{ marginRight: '10px' }} />
+                <button onClick={handleUpload} disabled={!file || uploading}>
                     {uploading ? 'Processing...' : 'Upload & Explore'}
                 </button>
-                {error && <div style={{ color: 'red', marginTop: '10px' }}>{error}</div>}
+                <button onClick={handleLoadLocal} disabled={uploading}>
+                    Load Local File
+                </button>
+                {error && <span style={{ color: 'red', marginLeft: '10px' }}>{error}</span>}
+                {logos.length > 0 && <span style={{ marginLeft: '20px' }}>Found {logos.length} logos</span>}
             </div>
 
-            {logos.length > 0 && (
-                <div>
-                    <h3>Extracted Logos ({logos.length})</h3>
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))',
-                        gap: '20px'
-                    }}>
-                        {logos.map((logo) => (
-                            <div key={logo.index} style={{ border: '1px solid #eee', padding: '10px', textAlign: 'center' }}>
-                                <div style={{ marginBottom: '5px', fontSize: '12px', color: '#666' }}>
-                                    Index: {logo.index} | Size: {logo.size}b
-                                </div>
-                                <div style={{ marginBottom: '5px', fontSize: '10px', fontFamily: 'monospace', color: '#333', background: '#e0e0e0', padding: '2px' }}>
-                                    Hex: {logo.headerHex}
-                                </div>
-                                {/* Attempt to display as PNG/BMP - often these are raw textures but sometimes standard headers exist */}
-                                <img
-                                    src={`data:image/png;base64,${logo.base64}`}
-                                    alt={`Logo ${logo.index}`}
-                                    style={{ maxWidth: '100%', maxHeight: '150px', background: '#f0f0f0' }}
-                                    onError={(e) => {
-                                        e.target.style.display = 'none';
-                                        e.target.nextSibling.style.display = 'block';
-                                    }}
-                                />
-                                <div style={{ display: 'none', color: '#999', fontSize: '12px' }}>
-                                    [Image render failed - Raw Data]
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            )}
+            {/* Main Content Area */}
+            <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
 
-            {logos.length > 0 && (
-                <div style={{ marginTop: '30px', borderTop: '2px solid #ccc', paddingTop: '20px' }}>
-                    <h2>Deep Analysis: Raw Viewer</h2>
-                    <p>Select a logo index above to visualize its raw data here (not yet implemented: selection)</p>
-                    {logos[0] && (
+                {/* Left: Grid List */}
+                {logos.length > 0 && (
+                    <div style={{ width: '350px', overflowY: 'auto', borderRight: '1px solid #ccc', paddingRight: '10px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: '10px' }}>
+                            {logos.map((logo, idx) => (
+                                <div
+                                    key={logo.index}
+                                    onClick={() => handleSelect(idx)}
+                                    style={{
+                                        border: selectedIndex === idx ? '2px solid blue' : '1px solid #eee',
+                                        padding: '5px',
+                                        cursor: 'pointer',
+                                        backgroundColor: selectedIndex === idx ? '#f0f8ff' : 'white'
+                                    }}
+                                >
+                                    <div style={{ fontSize: '10px', color: '#666' }}>#{logo.index} ({logo.width}x{logo.height})</div>
+                                    <div style={{ fontSize: '9px', fontFamily: 'monospace', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                                        {logo.format}
+                                    </div>
+                                    {logo.pngBase64 ? (
+                                        <img
+                                            src={`data:image/png;base64,${logo.pngBase64}`}
+                                            alt={`Logo #${logo.index}`}
+                                            style={{ width: '60px', height: '60px', objectFit: 'contain', marginTop: '5px' }}
+                                        />
+                                    ) : (
+                                        <div style={{ height: '60px', background: '#eee', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>
+                                            {logo.isValid ? 'No Preview' : 'Invalid'}
+                                        </div>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
+                {/* Right: Detail View */}
+                <div style={{ flex: 1, padding: '20px', overflowY: 'auto' }}>
+                    {selectedIndex !== null && logos[selectedIndex] ? (
                         <div>
-                            <h3>Viewing Index 0 (First Item)</h3>
-                            <RawBitmapViewer base64Data={logos[0].base64} />
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                                <button onClick={handlePrev} disabled={selectedIndex === 0}>&larr; Prev</button>
+                                <h2>Item #{logos[selectedIndex].index}</h2>
+                                <button onClick={handleNext} disabled={selectedIndex === logos.length - 1}>Next &rarr;</button>
+                            </div>
+
+                            <div style={{ background: '#f5f5f5', padding: '15px', borderRadius: '5px', marginBottom: '20px' }}>
+                                <h4>Image Info</h4>
+                                <div><strong>Format:</strong> {logos[selectedIndex].format}</div>
+                                <div><strong>Dimensions:</strong> {logos[selectedIndex].width} x {logos[selectedIndex].height}</div>
+                                <div><strong>Size:</strong> {logos[selectedIndex].size} bytes</div>
+                                <div>
+                                    <strong>Status:</strong>
+                                    <span style={{ color: logos[selectedIndex].isValid ? 'green' : 'red' }}>
+                                        {logos[selectedIndex].isValid ? ' Valid' : ' Invalid'}
+                                    </span>
+                                </div>
+                                {logos[selectedIndex].errorMessage && (
+                                    <div style={{ color: 'red', fontSize: '12px' }}>
+                                        <strong>Error:</strong> {logos[selectedIndex].errorMessage}
+                                    </div>
+                                )}
+                            </div>
+
+                            {logos[selectedIndex].pngBase64 ? (
+                                <div style={{ border: '1px solid #ccc', padding: '10px' }}>
+                                    <h3>Logo Preview</h3>
+                                    <img
+                                        src={`data:image/png;base64,${logos[selectedIndex].pngBase64}`}
+                                        alt={`Logo #${logos[selectedIndex].index}`}
+                                        style={{ maxWidth: '100%', height: 'auto', imageRendering: 'pixelated' }}
+                                    />
+                                </div>
+                            ) : (
+                                <div style={{ border: '1px solid #ccc', padding: '10px' }}>
+                                    <h3>Raw Bitmap Viewer</h3>
+                                    <p>Could not convert to PNG. Use the controls below to inspect the raw pixel data.</p>
+                                    <RawBitmapViewer base64Data={logos[selectedIndex].rawBase64} />
+                                </div>
+                            )}
+                        </div>
+                    ) : (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#999' }}>
+                            Select an item from the list to view details
                         </div>
                     )}
                 </div>
-            )}
+            </div>
         </div>
     );
 };

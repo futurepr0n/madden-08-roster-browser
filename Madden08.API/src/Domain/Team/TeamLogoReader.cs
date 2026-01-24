@@ -12,7 +12,17 @@ public class TeamLogoReader
         _path = path;
     }
 
-    public record LogoResult(byte[] Data, string HeaderHex);
+    public record LogoResult(
+        int Index,
+        int Size,
+        string Format,
+        int Width,
+        int Height,
+        bool IsValid,
+        string ErrorMessage,
+        byte[] RawData,
+        byte[] PNGData
+    );
 
     public List<LogoResult> GetLogos()
     {
@@ -25,28 +35,69 @@ public class TeamLogoReader
         foreach (var entry in entries)
         {
             var data = entry.Data;
-            
-            // Extract header hex for debugging (first 32 bytes)
-            var headerLen = Math.Min(32, data.Length);
-            var hex = BitConverter.ToString(data, 0, headerLen).Replace("-", " ");
-            
-            // Deep Scan for known signatures (FSH/DDS) in the first 2KB
-            var scanLimit = Math.Min(2048, data.Length);
-            int fshIndex = -1;
-            int ddsIndex = -1;
-            
-            for(int k=0; k < scanLimit - 4; k++)
+            var logo = ParseLogoEntry(data, entry.Index);
+            if (logo != null)
             {
-                if (data[k] == 0x46 && data[k+1] == 0x53 && data[k+2] == 0x48) fshIndex = k;
-                if (data[k] == 0x44 && data[k+1] == 0x44 && data[k+2] == 0x53) ddsIndex = k;
+                logos.Add(logo);
             }
-
-            if (fshIndex >= 0) hex += $" [FSH found at {fshIndex}]";
-            if (ddsIndex >= 0) hex += $" [DDS found at {ddsIndex}]";
-            
-            logos.Add(new LogoResult(data, hex));
         }
-        
+
         return logos;
+    }
+
+    private LogoResult? ParseLogoEntry(byte[] data, int index)
+    {
+        // Try to parse as DDS first (most reliable format)
+        var ddsResult = DDSReader.Parse(data);
+        if (ddsResult.IsValid && ddsResult.Image != null)
+        {
+            var ddsImage = ddsResult.Image;
+            var converted = ImageConverter.ConvertDDS(ddsImage);
+            return new LogoResult(
+                index,
+                data.Length,
+                $"DDS ({ddsImage.PixelFormat})",
+                ddsImage.Width,
+                ddsImage.Height,
+                converted.Success,
+                converted.ErrorMessage,
+                data,
+                converted.Success ? Convert.FromBase64String(converted.Base64PNG) : Array.Empty<byte>()
+            );
+        }
+
+        // Try to parse as FSH
+        var fshResult = FSHReader.Parse(data);
+        if (fshResult.IsValid && fshResult.Images.Count > 0)
+        {
+            // Use the first (highest quality) image from the FSH
+            var fshImage = fshResult.Images[0];
+            var converted = ImageConverter.ConvertFSH(fshImage);
+
+            return new LogoResult(
+                index,
+                data.Length,
+                $"FSH ({fshImage.PixelFormat})",
+                fshImage.Width,
+                fshImage.Height,
+                converted.Success,
+                converted.ErrorMessage,
+                data,
+                converted.Success ? Convert.FromBase64String(converted.Base64PNG) : Array.Empty<byte>()
+            );
+        }
+
+        // If neither format is recognized, return a Raw/Unknown result
+        return new LogoResult(
+            index,
+            data.Length,
+            "Unknown / Raw",
+            0, // Width unknown
+            0, // Height unknown
+            false,
+            "Format not recognized (Not DDS or FSH)",
+            data,
+            Array.Empty<byte>()
+        );
     }
 }

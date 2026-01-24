@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<Version>1.1.0</Version>
 		<TargetFramework>net8.0</TargetFramework>
@@ -21,4 +21,9 @@
 			<TargetPath>tdbaccess.dll</TargetPath>
 		</Content>
 	</ItemGroup>
+
+	<ItemGroup>
+		<PackageReference Include="SixLabors.ImageSharp" Version="3.1.5" />
+	</ItemGroup>
+
 </Project>

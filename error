@@ -1,8 +1,11 @@
-<CoachEditorModal> component.
-
-Consider adding an error boundary to your tree to customize error handling behavior.
-Visit https://react.dev/link/error-boundaries to learn more about error boundaries.
-
-defaultOnUncaughtError @ react-dom_client.js?v=a9f4def3:6966
-
-
+react-dom_client.js?v=da50c159:20103 Download the React DevTools for a better development experience: https://react.dev/link/react-devtools
+LogoExplorer.jsx:65 Loading local file...
+LogoExplorer.jsx:72 Response status: 200
+LogoExplorer.jsx:73 Response ok: true
+LogoExplorer.jsx:82 API response: Object
+LogoExplorer.jsx:84 Loaded undefined valid logos from undefined total entries
+LogoExplorer.jsx:65 Loading local file...
+LogoExplorer.jsx:72 Response status: 200
+LogoExplorer.jsx:73 Response ok: true
+LogoExplorer.jsx:82 API response: {filePath: 'C:\\Users\\Mark\\Development\\madden-08-roster-browser\\Madden08.Server\\UIS_LIB_TEAM_LOGOS.dat', totalFound: 0, validImages: 0, logos: Array(0)}
+LogoExplorer.jsx:84 Loaded undefined valid logos from undefined total entries

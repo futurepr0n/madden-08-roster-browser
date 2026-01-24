@@ -37,13 +37,16 @@ public class TeamLogoReaderTests
         
         Assert.IsNotNull(logos);
         Assert.IsTrue(logos.Count > 0, "No logos were extracted");
-        
+
         Console.WriteLine($"Extracted {logos.Count} logos.");
         if (logos.Count > 0)
         {
-             // Log the first logo's header
-             Console.WriteLine($"First Logo Header Hex: {logos[0].HeaderHex}");
-             Console.WriteLine($"First Logo Size: {logos[0].Data.Length}");
+            // Log the first logo's details
+            Console.WriteLine($"First Logo Index: {logos[0].Index}");
+            Console.WriteLine($"First Logo Size: {logos[0].Size} bytes");
+            Console.WriteLine($"First Logo Format: {logos[0].Format}");
+            Console.WriteLine($"First Logo Dimensions: {logos[0].Width}x{logos[0].Height}");
+            Console.WriteLine($"First Logo Valid: {logos[0].IsValid}");
         }
         Console.WriteLine("<promise>COMPLETE</promise>");
     }
