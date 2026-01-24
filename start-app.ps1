@@ -1,6 +1,6 @@
 # Start Backend
 Write-Host "Starting Backend..."
-$backendProcess = Start-Process dotnet -ArgumentList "run" -WorkingDirectory "$PSScriptRoot\Madden08.Server" -PassThru
+$backendProcess = Start-Process dotnet -ArgumentList "run" -WorkingDirectory "$PSScriptRoot\Madden08.Server" -PassThru -NoNewWindow
 
 # Start Frontend
 Write-Host "Starting Frontend..."

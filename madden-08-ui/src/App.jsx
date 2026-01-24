@@ -14,6 +14,7 @@ import { DraftBoard } from './components/DraftBoard';
 import { CoachList } from './components/CoachEditor';
 import { fileApi, explorerApi } from './api';
 import { TableExplorer } from './pages/TableExplorer';
+import LogoExplorer from './components/LogoExplorer';
 import './index.css';
 
 function AppContent() {
@@ -112,6 +113,7 @@ function AppContent() {
                         {/* Allow direct access to Table Explorer for uploads without loading via FileLoader first */}
                         <Routes>
                             <Route path="/explorer" element={<TableExplorer onFileLoaded={handleFileOpened} />} />
+                            <Route path="/logos" element={<LogoExplorer />} />
                             <Route path="*" element={<FileLoader onFileOpened={handleFileOpened} />} />
                         </Routes>
                     </div>
@@ -127,6 +129,7 @@ function AppContent() {
                         <Route path="/draft" element={<DraftBoard />} />
                         <Route path="/coaches" element={<CoachList />} />
                         <Route path="/explorer" element={<TableExplorer onFileLoaded={handleFileOpened} />} />
+                        <Route path="/logos" element={<LogoExplorer />} />
                         <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                 )}

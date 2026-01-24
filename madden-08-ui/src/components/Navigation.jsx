@@ -11,7 +11,8 @@ const navItems = [
     { path: '/depth-charts', label: 'Depth Charts' },
     { path: '/draft', label: 'Draft Board' },
     { path: '/coaches', label: 'Coaches' },
-    { path: '/explorer', label: 'Table Explorer' }
+    { path: '/explorer', label: 'Table Explorer' },
+    { path: '/logos', label: 'Logo Explorer' }
 ];
 
 export function Navigation() {

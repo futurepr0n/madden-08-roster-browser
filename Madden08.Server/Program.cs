@@ -14,6 +14,16 @@ builder.Services.AddCors(options =>
     options.AddPolicy("AllowAll", p => p.AllowAnyOrigin().AllowAnyMethod().AllowAnyHeader());
 });
 
+// Configure upload limits
+builder.WebHost.ConfigureKestrel(serverOptions =>
+{
+    serverOptions.Limits.MaxRequestBodySize = 64 * 1024 * 1024; // 64 MB
+});
+builder.Services.Configure<Microsoft.AspNetCore.Builder.IISServerOptions>(options =>
+{
+    options.MaxRequestBodySize = 64 * 1024 * 1024; // 64 MB
+});
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
