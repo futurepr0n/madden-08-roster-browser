@@ -1,6 +1,7 @@
 import axios from 'axios';
 
-const API_URL = 'http://localhost:5141/api';
+// Use relative path to leverage Vite Proxy (avoiding CORS/Firewall issues)
+const API_URL = '/api';
 
 const api = axios.create({
   baseURL: API_URL,
@@ -24,6 +25,7 @@ export const playersApi = {
 
 export const teamsApi = {
   getAll: () => api.get('/teams'),
+  getFantasyTeams: () => api.get('/teams/fantasy'),
   getRoster: (id) => api.get(`/teams/${id}/roster`),
   getSummary: (id) => api.get(`/teams/${id}/summary`),
   update: (team) => api.put('/teams', team),
@@ -54,6 +56,34 @@ export const tradesApi = {
 export const draftApi = {
   getAll: () => api.get('/draft'),
   update: (pick) => api.put('/draft', pick),
+};
+
+export const explorerApi = {
+  upload: async (file) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/api/explorer/upload', {
+      method: 'POST',
+      body: formData
+    });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+  getTables: async () => {
+    const res = await fetch('/api/explorer/tables');
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+  getRecords: async (tableName) => {
+    const res = await fetch(`/api/explorer/table/${tableName}`);
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
+  download: async (fileName) => {
+    const res = await fetch(`/api/explorer/download?fileName=${encodeURIComponent(fileName || '')}`);
+    if (!res.ok) throw new Error(await res.text());
+    return res.blob();
+  }
 };
 
 export default api;

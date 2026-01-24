@@ -232,6 +232,89 @@ public class MaddenAPI : IDisposable
     }
 
     /// <summary>
+    /// Retrieves a list of all tables in the database with their basic metadata.
+    /// </summary>
+    /// <returns>A list of TableSchema objects.</returns>
+    public List<Domain.TableExplorer.TableSchema> GetTables()
+    {
+        if (_handle < 0) throw new InvalidOperationException("File has not been opened.");
+
+        var tables = new List<Domain.TableExplorer.TableSchema>();
+        int count = TDBAccess.TDBDatabaseGetTableCount(_handle);
+
+        for (int i = 0; i < count; i++)
+        {
+            TableProperties props = new();
+            if (TDBAccess.TDBTableGetProperties(_handle, i, ref props))
+            {
+                tables.Add(new Domain.TableExplorer.TableSchema(props.Name, props.RecordCount, props.FieldCount));
+            }
+        }
+        return tables;
+    }
+
+    /// <summary>
+    /// Retrieves all records for a specific table as a list of dictionaries.
+    /// Uses low-level field access to bypass domain models.
+    /// </summary>
+    /// <param name="tableName">The 4-character table name (e.g. "TEAM").</param>
+    /// <returns>A list of dictionaries where keys are field names and values are the data.</returns>
+    public List<Dictionary<string, object>> GetTableRecords(string tableName)
+    {
+        if (_handle < 0) throw new InvalidOperationException("File has not been opened.");
+
+        var props = GetTable(tableName);
+        var fieldDefs = new List<FieldProperties>();
+
+        // Pre-fetch field definitions
+        for (int i = 0; i < props.FieldCount; i++)
+        {
+            FieldProperties fieldProp = new();
+            if (TDBAccess.TDBFieldGetProperties(_handle, tableName, i, ref fieldProp))
+            {
+                fieldDefs.Add(fieldProp);
+            }
+        }
+
+        var results = new List<Dictionary<string, object>>();
+        for (int r = 0; r < props.RecordCount; r++)
+        {
+            var recordDict = new Dictionary<string, object>();
+            foreach (var field in fieldDefs)
+            {
+                // We only support Int and String for now in this generic view
+                // TDB types: 0=String, 1=Binary, 2=SInt, 3=UInt, 4=Float
+                // 718 = likely Int based on FieldType enum previously checking
+                
+                try 
+                {
+                    if (field.FieldType == FieldType.tdbString)
+                    {
+                         string buffer = new(' ', field.Size);
+                         if (TDBAccess.TDBFieldGetValueAsString(_handle, tableName, field.Name, r, ref buffer))
+                         {
+                             recordDict[field.Name] = buffer.Trim();
+                         }
+                    }
+                    else 
+                    {
+                        // Default to integer for other types for now, or careful handling
+                        int val = TDBAccess.TDBFieldGetValueAsInteger(_handle, tableName, field.Name, r);
+                        recordDict[field.Name] = val;
+                    }
+                }
+                catch
+                {
+                    recordDict[field.Name] = "ERROR";
+                }
+            }
+            results.Add(recordDict);
+        }
+
+        return results;
+    }
+
+    /// <summary>
     /// Open the Madden file.
     /// </summary>
     /// <returns>A new MaddenAPI instance opened for the franchise file.</returns>

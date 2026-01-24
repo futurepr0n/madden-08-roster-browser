@@ -12,24 +12,59 @@ import { FreeAgency } from './components/FreeAgency';
 import { DepthCharts } from './components/DepthCharts';
 import { DraftBoard } from './components/DraftBoard';
 import { CoachList } from './components/CoachEditor';
-import { fileApi } from './api';
+import { fileApi, explorerApi } from './api';
+import { TableExplorer } from './pages/TableExplorer';
 import './index.css';
 
 function AppContent() {
-    const [currentFile, setCurrentFile] = useState(null);
+    const [currentFile, setCurrentFile] = useState(null); // Now stores object: { path, originalName }
     const [selectedPlayer, setSelectedPlayer] = useState(null);
     const [refreshTrigger, setRefreshTrigger] = useState(0);
 
-    const handleFileOpened = (path) => {
-        setCurrentFile(path);
+    const handleFileOpened = (fileInfo) => {
+        // Handle both object (from Explorer) and string (legacy/direct path)
+        if (typeof fileInfo === 'string') {
+            setCurrentFile({ path: fileInfo, originalName: 'MaddenFile.ros' });
+        } else {
+            setCurrentFile(fileInfo); // { path, originalName }
+        }
     };
 
     const handleCloseFile = async () => {
         try {
+            await fileApi.save(); // Save to session copy
             await fileApi.close();
             setCurrentFile(null);
             setSelectedPlayer(null);
-        } catch (e) { console.error(e); }
+        } catch (e) {
+            console.error(e);
+            alert("Error closing file: " + e.message);
+        }
+    };
+
+    const handleDownloadAndClose = async () => {
+        if (!currentFile) return;
+        try {
+            // Trigger download
+            const blob = await explorerApi.download(currentFile.originalName);
+
+            // Create invisible link to download
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = currentFile.originalName || 'MaddenRoster.ros';
+            document.body.appendChild(a);
+            a.click();
+            window.URL.revokeObjectURL(url);
+            document.body.removeChild(a);
+
+            // Close in UI (Backend already closes on download)
+            setCurrentFile(null);
+            setSelectedPlayer(null);
+
+        } catch (e) {
+            alert("Error downloading file: " + e.message);
+        }
     };
 
     const handleSaveFile = async () => {
@@ -55,7 +90,7 @@ function AppContent() {
                     <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 'bold' }}>Madden 08 Editor</h1>
                     {currentFile && (
                         <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-                            {currentFile}
+                            {currentFile.originalName || currentFile.path} (Session Copy)
                         </span>
                     )}
                 </div>
@@ -64,15 +99,22 @@ function AppContent() {
 
                 {currentFile && (
                     <div style={{ display: 'flex', gap: '1rem' }}>
-                        <button className="btn" onClick={handleSaveFile}>Save File</button>
-                        <button className="btn btn-secondary" onClick={handleCloseFile}>Close File</button>
+                        <button className="btn btn-secondary" onClick={handleCloseFile}>Close</button>
+                        <button className="btn" onClick={handleSaveFile}>Save</button>
+                        <button className="btn btn-primary" onClick={handleDownloadAndClose}>Download & Close</button>
                     </div>
                 )}
             </header>
 
             <main style={{ flex: 1, overflow: 'hidden', padding: '1rem' }}>
                 {!currentFile ? (
-                    <FileLoader onFileOpened={handleFileOpened} />
+                    <div style={{ height: '100%' }}>
+                        {/* Allow direct access to Table Explorer for uploads without loading via FileLoader first */}
+                        <Routes>
+                            <Route path="/explorer" element={<TableExplorer onFileLoaded={handleFileOpened} />} />
+                            <Route path="*" element={<FileLoader onFileOpened={handleFileOpened} />} />
+                        </Routes>
+                    </div>
                 ) : (
                     <Routes>
                         <Route path="/" element={<PlayerList key={refreshTrigger} onSelectPlayer={setSelectedPlayer} />} />
@@ -84,6 +126,7 @@ function AppContent() {
                         <Route path="/depth-charts" element={<DepthCharts />} />
                         <Route path="/draft" element={<DraftBoard />} />
                         <Route path="/coaches" element={<CoachList />} />
+                        <Route path="/explorer" element={<TableExplorer onFileLoaded={handleFileOpened} />} />
                         <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                 )}

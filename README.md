@@ -12,6 +12,7 @@ It provides a beautiful, user-friendly interface to manage your teams, players, 
 ## ✨ Features
 
 ### 🏈 Roster Management
+*   **Visual Depth Charts**: Drag-and-drop interface to reorder players. View offensive and defensive lineups in a clean, position-based grid.
 *   **Player Editor**: Full aesthetic editor for attributes, contracts, and biographical data.
 *   **Grid View**: Sortable, filterable list of all players (grouped by team or position).
 *   **Free Agency**: Sign free agents or release players effortlessly.
@@ -21,6 +22,10 @@ It provides a beautiful, user-friendly interface to manage your teams, players, 
 *   **Coach Editor**: Hire/fire coaches and adjust their **Playbooks** (West Coast, Cover 2, etc.) and strategy sliders (Aggression, Run/Pass Split).
 *   **Stadium Renovator**: Rename stadiums and manage facility details.
 *   **Relocation**: Move teams to different cities with a simple dropdown.
+
+### 📁 Advanced Tools
+*   **Table Explorer**: Upload *any* Madden file (`.ros`, `.fra`, `.db`) to inspect raw database tables and records.
+*   **Safe Editing**: Files are uploaded to a session sandbox (`_edit`), preserving your original files (`_orig`) from accidental corruption.
 
 ### 📅 League & Draft
 *   **Draft Board**: View the upcoming draft order and trade picks between teams.
@@ -81,6 +86,8 @@ The solution consists of three main parts:
 This project utilizes the `tdbaccess.dll` files produced by **Artem Khassanov** ([https://www.artemkh.com/nhl/](https://www.artemkh.com/nhl/)). Without his foundational work parsing ease Trivial DB file structures, modern tools like this would not be possible.
 
 The core API wrapper was originally developed by **ozwolf-software** (`Madden08.API`), designed to provide a domain-driven approach to editing these files. This project expands on that goal by providing a complete user interface.
+
+The **Table Explorer** feature and file upload logic are adapted from [madden-file-tools](https://github.com/bep713/madden-file-tools) by **bep713**. This integration allows for low-level exploration of tables and records, mirroring the functionality provided by their excellent Node.js library.
 
 ## 📝 Developer Guide
 If you are an AI Agent or Developer looking to extend this project, please read the [AI Developer Guide](docs/AI_DEVELOPER_GUIDE.md) for critical details on Immutability, Locking, and X64 architecture requirements.

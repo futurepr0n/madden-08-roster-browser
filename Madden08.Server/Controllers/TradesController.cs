@@ -92,33 +92,35 @@ public class TradesController : ControllerBase
             team2NewCapSpace = team2CurrentCapSpace - team2CapHit;
         }
 
-        if (isRosterFile)
-        {
-            issues.Add("Roster files (.ROS) typically contain full 53-player rosters. " +
-                       "Trades will cause roster limit violations. " +
-                       "Use a Franchise file (.FRA) for active trades.");
-        }
-        else
-        {
-            if (team1NewRoster > 53)
-                issues.Add($"{team1.Name} {team1.NickName} will exceed roster limit (will have {team1NewRoster} players, max 53)");
-
-            if (team2NewRoster > 53)
-                issues.Add($"{team2.Name} {team2.NickName} will exceed roster limit (will have {team2NewRoster} players, max 53)");
-        }
-
-        if (!isRosterFile)
-        {
-            if (team1NewCapSpace < 0)
-                issues.Add($"{team1.Name} {team1.NickName} will be over the salary cap by ${Math.Abs(team1NewCapSpace)}M");
-
-            if (team2NewCapSpace < 0)
-                issues.Add($"{team2.Name} {team2.NickName} will be over the salary cap by ${Math.Abs(team2NewCapSpace)}M");
-        }
-
-        return new TradeValidationResult
+                if (isRosterFile)
                 {
-                    IsValid = issues.Count == 0,
+                    var msg = "Roster files (.ROS) typically contain full 53-player rosters. " +
+                                  "Trades will cause roster limit violations. " +
+                                  "Use a Franchise file (.FRA) for active trades.";
+
+                    issues.Add(msg);
+                }
+                else
+                {
+                    if (team1NewRoster > 53)
+                        issues.Add($"{team1.Name} {team1.NickName} will exceed roster limit (will have {team1NewRoster} players, max 53)");
+
+                    if (team2NewRoster > 53)
+                        issues.Add($"{team2.Name} {team2.NickName} will exceed roster limit (will have {team2NewRoster} players, max 53)");
+                }
+
+                if (!isRosterFile)
+                {
+                    if (team1NewCapSpace < 0)
+                        issues.Add($"{team1.Name} {team1.NickName} will be over the salary cap by ${Math.Abs(team1NewCapSpace)}M");
+
+                    if (team2NewCapSpace < 0)
+                        issues.Add($"{team2.Name} {team2.NickName} will be over the salary cap by ${Math.Abs(team2NewCapSpace)}M");
+                }
+
+                return new TradeValidationResult
+                {
+                    IsValid = issues.Count == 0 || request.Force,
                     Issues = issues.ToArray(),
                     RosterChanges = new TradeRosterChanges
                     {
@@ -225,6 +227,7 @@ public record TradeRequest
     public int Team2Id { get; init; }
     public int[] PlayerIdsFromTeam1 { get; init; } = Array.Empty<int>();
     public int[] PlayerIdsFromTeam2 { get; init; } = Array.Empty<int>();
+    public bool Force { get; init; }
 }
 
 public record TradeValidationResult

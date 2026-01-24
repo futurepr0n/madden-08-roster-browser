@@ -18,33 +18,36 @@ const getOvrColor = (ovr) => {
 };
 
 const OFFENSIVE_FIELD_POSITIONS = {
-    QB: { left: '30%', top: '75%' },
-    HB: { left: '25%', top: '55%' },
-    FB: { left: '35%', top: '55%' },
-    WR: { left: '10%', top: '25%' },
-    TE: { left: '50%', top: '25%' },
-    LT: { left: '40%', top: '50%' },
-    LG: { left: '45%', top: '50%' },
-    C: { left: '50%', top: '50%' },
-    RG: { left: '55%', top: '50%' },
-    RT: { left: '60%', top: '50%' }
+    WR: { left: '8%', top: '15%' },
+    LT: { left: '23%', top: '15%' },
+    LG: { left: '36%', top: '15%' },
+    C: { left: '50%', top: '15%' },
+    RG: { left: '64%', top: '15%' },
+    RT: { left: '77%', top: '15%' },
+    TE: { left: '92%', top: '15%' },
+
+    QB: { left: '50%', top: '55%' },
+    FB: { left: '35%', top: '75%' },
+    HB: { left: '65%', top: '75%' }
 };
 
 const DEFENSIVE_FIELD_POSITIONS = {
-    LE: { left: '40%', top: '40%' },
-    RE: { left: '60%', top: '40%' },
-    DT: { left: '50%', top: '42%' },
-    LOLB: { left: '35%', top: '30%' },
-    MLB: { left: '50%', top: '25%' },
-    ROLB: { left: '65%', top: '30%' },
-    CB: { left: '15%', top: '15%' },
-    FS: { left: '50%', top: '10%' },
-    SS: { left: '50%', top: '18%' }
+    LE: { left: '20%', top: '15%' },
+    DT: { left: '50%', top: '15%' },
+    RE: { left: '80%', top: '15%' },
+
+    LOLB: { left: '20%', top: '50%' },
+    MLB: { left: '50%', top: '50%' },
+    ROLB: { left: '80%', top: '50%' },
+
+    CB: { left: '10%', top: '80%' },
+    SS: { left: '40%', top: '80%' },
+    FS: { left: '60%', top: '80%' }
 };
 
 const SPECIAL_TEAMS_FIELD_POSITIONS = {
-    K: { left: '45%', top: '85%' },
-    P: { left: '55%', top: '85%' }
+    K: { left: '40%', top: '50%' },
+    P: { left: '60%', top: '50%' }
 };
 
 export function DepthCharts() {

@@ -1,6 +1,6 @@
 # Start Backend
 Write-Host "Starting Backend..."
-$backendProcess = Start-Process dotnet -ArgumentList "run --project Madden08.Server/Madden08.Server.csproj" -WorkingDirectory "$PSScriptRoot" -PassThru
+$backendProcess = Start-Process dotnet -ArgumentList "run" -WorkingDirectory "$PSScriptRoot\Madden08.Server" -PassThru
 
 # Start Frontend
 Write-Host "Starting Frontend..."

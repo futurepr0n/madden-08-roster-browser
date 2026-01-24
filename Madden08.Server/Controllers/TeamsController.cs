@@ -33,6 +33,26 @@ public class TeamsController : ControllerBase
         }
     }
 
+    [HttpGet("fantasy")]
+    public IActionResult GetFantasyTeams()
+    {
+        if (!_maddenService.IsOpen || _maddenService.Api == null)
+            return BadRequest("No file open");
+
+        try 
+        {
+            var teams = _maddenService.Execute(api => api.Teams
+                .Where(t => t.Type != TeamType.Current && t.Type != TeamType.FA)
+                .ToList());
+            return Ok(teams);
+        }
+        catch(Exception ex)
+        {
+            Console.WriteLine($"Error getting fantasy teams: {ex}");
+            return StatusCode(500, ex.Message);
+        }
+    }
+
     [HttpGet("{id}/roster")]
     public IActionResult GetTeamRoster(int id)
     {

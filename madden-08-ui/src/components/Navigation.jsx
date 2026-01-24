@@ -10,7 +10,8 @@ const navItems = [
     { path: '/free-agency', label: 'Free Agency' },
     { path: '/depth-charts', label: 'Depth Charts' },
     { path: '/draft', label: 'Draft Board' },
-    { path: '/coaches', label: 'Coaches' }
+    { path: '/coaches', label: 'Coaches' },
+    { path: '/explorer', label: 'Table Explorer' }
 ];
 
 export function Navigation() {
