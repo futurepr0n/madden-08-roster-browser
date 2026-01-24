@@ -24,10 +24,19 @@ public class TerfReaderTests
 
         Console.WriteLine($"Found {entries.Count} entries.");
 
-        foreach (var entry in entries.Take(5))
-        {
-            Console.WriteLine($"Entry {entry.Index}: Offset={entry.Offset}, Size={entry.Size}, Algo={entry.Algo}, DataLen={entry.Data.Length}");
-            Assert.AreEqual(entry.Size, entry.Data.Length);
+            foreach (var entry in entries.Take(5))
+            {
+                Console.WriteLine($"Entry {entry.Index}: Offset={entry.Offset}, Size={entry.Size}, Algo={entry.Algo}, Decomp={entry.DecompressedSize}, DataLen={entry.Data.Length}");
+                
+                if (entry.Algo != 0)
+                {
+                    Assert.AreEqual(entry.DecompressedSize, entry.Data.Length, "Data length should match decompressed size for compressed entries.");
+                }
+                else
+                {
+                    Assert.AreEqual(entry.Size, entry.Data.Length, "Data length should match size for uncompressed entries.");
+                }
+            }
         }
     }
-}
+

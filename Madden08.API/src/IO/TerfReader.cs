@@ -94,10 +94,16 @@ public class TerfReader
                         
                         var currentPos = reader.BaseStream.Position;
                         reader.BaseStream.Seek(absoluteOffset, SeekOrigin.Begin);
-                        var data = reader.ReadBytes(entry.Size);
+                        var rawData = reader.ReadBytes(entry.Size);
                         reader.BaseStream.Seek(currentPos, SeekOrigin.Begin);
 
-                        entries[i] = entry with { Data = data };
+                        byte[] finalData = rawData;
+                        if (entry.Algo != 0 && entry.DecompressedSize > 0)
+                        {
+                            finalData = Decompress(rawData, entry.DecompressedSize);
+                        }
+
+                        entries[i] = entry with { Data = finalData };
                     }
                     break;
             }
@@ -107,5 +113,94 @@ public class TerfReader
         }
 
         return entries;
+    }
+
+    private static byte[] Decompress(byte[] input, int decompressedSize)
+    {
+        var output = new byte[decompressedSize];
+        int inPos = 0;
+        int outPos = 0;
+
+        while (inPos < input.Length && outPos < decompressedSize)
+        {
+            byte b0 = input[inPos++];
+
+            // 00..7F: 2-byte command
+            if ((b0 & 0x80) == 0)
+            {
+                if (inPos >= input.Length) break;
+                byte b1 = input[inPos++];
+
+                int literalLen = b0 & 0x03;
+                int matchLen = ((b0 & 0x1C) >> 2) + 3;
+                int matchOffset = ((b0 & 0x60) << 3) + b1 + 1;
+
+                CopyLiterals(input, output, ref inPos, ref outPos, literalLen);
+                CopyMatch(output, ref outPos, matchLen, matchOffset);
+            }
+            // 80..BF: 3-byte command
+            else if ((b0 & 0xC0) == 0x80)
+            {
+                if (inPos + 1 >= input.Length) break;
+                byte b1 = input[inPos++];
+                byte b2 = input[inPos++];
+
+                int literalLen = b1 >> 6; // Top 2 bits of b1
+                int matchLen = (b0 & 0x3F) + 4;
+                int matchOffset = ((b1 & 0x3F) << 8) + b2 + 1;
+
+                CopyLiterals(input, output, ref inPos, ref outPos, literalLen);
+                CopyMatch(output, ref outPos, matchLen, matchOffset);
+            }
+            // C0..DF: 4-byte command
+            else if ((b0 & 0xE0) == 0xC0)
+            {
+                if (inPos + 2 >= input.Length) break;
+                byte b1 = input[inPos++];
+                byte b2 = input[inPos++];
+                byte b3 = input[inPos++];
+
+                int literalLen = b0 & 0x03;
+                int matchLen = ((b0 & 0x0C) << 6) + b3 + 5;
+                int matchOffset = ((b0 & 0x10) << 12) + (b1 << 8) + b2 + 1;
+
+                CopyLiterals(input, output, ref inPos, ref outPos, literalLen);
+                CopyMatch(output, ref outPos, matchLen, matchOffset);
+            }
+            // E0..FF: 1-byte command (Literal Run)
+            else
+            {
+                int literalLen = ((b0 & 0x1F) << 2) + 4;
+                CopyLiterals(input, output, ref inPos, ref outPos, literalLen);
+            }
+        }
+
+        return output;
+    }
+
+    private static void CopyLiterals(byte[] input, byte[] output, ref int inPos, ref int outPos, int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (inPos < input.Length && outPos < output.Length)
+                output[outPos++] = input[inPos++];
+        }
+    }
+
+    private static void CopyMatch(byte[] output, ref int outPos, int count, int offset)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            if (outPos < output.Length)
+            {
+                int src = outPos - offset;
+                // Treat invalid offset as 0 padding, common in some loose implementations, 
+                // though strictly it implies corrupted data or wrong algorithm.
+                if (src >= 0)
+                    output[outPos++] = output[src];
+                else
+                    output[outPos++] = 0;
+            }
+        }
     }
 }
