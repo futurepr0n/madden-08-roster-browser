@@ -28,6 +28,21 @@ public class TerfReaderTests
             {
                 Console.WriteLine($"Entry {entry.Index}: Offset={entry.Offset}, Size={entry.Size}, Algo={entry.Algo}, Decomp={entry.DecompressedSize}, DataLen={entry.Data.Length}");
                 
+                if (entry.Data.Length >= 4)
+                {
+                    var header = BitConverter.ToString(entry.Data, 0, 4);
+                    var headerStr = System.Text.Encoding.ASCII.GetString(entry.Data, 0, 4);
+                    // Replace non-printable chars
+                    headerStr = new string(headerStr.Select(c => char.IsControl(c) ? '.' : c).ToArray());
+                    Console.WriteLine($"  Header: {header} ({headerStr})");
+                }
+
+                if (entry.Index == 1)
+                {
+                    Console.WriteLine("  First 64 bytes of Entry 1:");
+                    Console.WriteLine(BitConverter.ToString(entry.Data.Take(64).ToArray()));
+                }
+
                 if (entry.Algo != 0)
                 {
                     Assert.AreEqual(entry.DecompressedSize, entry.Data.Length, "Data length should match decompressed size for compressed entries.");

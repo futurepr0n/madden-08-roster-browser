@@ -2,13 +2,33 @@ using System.Text;
 
 namespace Madden08.API.IO;
 
+/// <summary>
+/// Reads TERF format archives used in Madden 08.
+/// </summary>
 public class TerfReader
 {
+    /// <summary>
+    /// Represents a file entry within the TERF archive.
+    /// </summary>
+    /// <param name="Index">The index of the file.</param>
+    /// <param name="Offset">The offset of the file data (relative to the DATA chunk).</param>
+    /// <param name="Size">The compressed size of the file data.</param>
+    /// <param name="Algo">The compression algorithm ID (0 = None, 5 = RefPack).</param>
+    /// <param name="DecompressedSize">The size of the data when decompressed.</param>
     public record FileEntry(int Index, int Offset, int Size, int Algo = 0, int DecompressedSize = 0)
     {
+        /// <summary>
+        /// The file content (decompressed if applicable).
+        /// </summary>
         public byte[] Data { get; init; } = Array.Empty<byte>();
     }
 
+    /// <summary>
+    /// Reads a TERF archive and returns all contained files (decompressed).
+    /// </summary>
+    /// <param name="path">The path to the .dat file.</param>
+    /// <returns>A list of file entries with data.</returns>
+    /// <exception cref="FileNotFoundException">Thrown if the file does not exist.</exception>
     public static List<FileEntry> Read(string path)
     {
         if (!File.Exists(path))
