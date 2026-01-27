@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import React, { useState, useRef } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import { FileLoader } from './components/FileLoader';
 import { PlayerList } from './components/PlayerList';
 import { PlayerEditor } from './components/PlayerEditor';
@@ -23,6 +23,10 @@ function AppContent() {
     const [currentFile, setCurrentFile] = useState(null); // Now stores object: { path, originalName }
     const [selectedPlayer, setSelectedPlayer] = useState(null);
     const [refreshTrigger, setRefreshTrigger] = useState(0);
+    const [uploadError, setUploadError] = useState(null);
+    const [uploading, setUploading] = useState(false);
+    const fileInputRef = useRef(null);
+    const navigate = useNavigate();
 
     const handleFileOpened = (fileInfo) => {
         // Handle both object (from Explorer) and string (legacy/direct path)
@@ -75,7 +79,58 @@ function AppContent() {
             await fileApi.save();
             alert("File saved successfully!");
         } catch (e) { alert("Error saving: " + e.message); }
-    }
+    };
+
+    const handleLoadFileClick = () => {
+        fileInputRef.current?.click();
+    };
+
+    const handleFileInputChange = async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+
+        // Reset input so same file can be selected again
+        e.target.value = '';
+
+        const MAX_SIZE = 50 * 1024 * 1024; // 50MB for .dat files
+        const ROSTER_EXTS = ['.ros', '.fra', '.db'];
+        const DAT_EXTS = ['.dat'];
+        const fileExt = file.name.substring(file.name.lastIndexOf('.')).toLowerCase();
+
+        if (file.size > MAX_SIZE) {
+            setUploadError(`File is too large (${(file.size / 1024 / 1024).toFixed(2)}MB). Max size is 50MB.`);
+            return;
+        }
+
+        const isRosterFile = ROSTER_EXTS.includes(fileExt);
+        const isDatFile = DAT_EXTS.includes(fileExt);
+
+        if (!isRosterFile && !isDatFile) {
+            setUploadError(`Invalid file type "${fileExt}". Allowed: ${[...ROSTER_EXTS, ...DAT_EXTS].join(', ')}`);
+            return;
+        }
+
+        setUploading(true);
+        setUploadError(null);
+
+        try {
+            if (isRosterFile) {
+                // Upload roster/franchise file and open it
+                const result = await explorerApi.upload(file);
+                handleFileOpened(result);
+                navigate('/');
+            } else if (isDatFile) {
+                // For .dat files, navigate to Logo Explorer - it will handle the upload
+                // Store the file temporarily for LogoExplorer to pick up
+                // For now, just navigate - user can use LogoExplorer's upload
+                navigate('/logos');
+            }
+        } catch (err) {
+            setUploadError(err.message || 'Failed to upload file');
+        } finally {
+            setUploading(false);
+        }
+    };
 
     return (
         <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -100,10 +155,26 @@ function AppContent() {
 
                 <Navigation currentFile={currentFile} />
 
-                <div style={{ display: 'flex', gap: '1rem' }}>
-                    {!currentFile && (
-                        <button className="btn btn-primary" onClick={() => {}}>Load File</button>
+                <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+                    {uploadError && (
+                        <span style={{ color: 'var(--error-color)', fontSize: '0.85rem' }}>{uploadError}</span>
                     )}
+                    {!currentFile && (
+                        <button
+                            className="btn btn-primary"
+                            onClick={handleLoadFileClick}
+                            disabled={uploading}
+                        >
+                            {uploading ? 'Uploading...' : 'Load File'}
+                        </button>
+                    )}
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".ros,.fra,.db,.dat"
+                        onChange={handleFileInputChange}
+                        style={{ display: 'none' }}
+                    />
                     {currentFile && (
                         <>
                             <button className="btn btn-secondary" onClick={handleCloseFile}>Close</button>

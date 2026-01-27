@@ -1,5 +1,9 @@
 using Madden08.Server.Services;
 
+// Prevent thread pool starvation during startup and synchronous native DLL operations
+// The tdbaccess.dll uses synchronous P/Invoke, so we need adequate thread pool capacity
+ThreadPool.SetMinThreads(workerThreads: 8, completionPortThreads: 8);
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
