@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { teamsApi, citiesApi } from '../api';
+import { FileRequiredPrompt } from './FileRequiredPrompt';
 
-export function Relocation() {
+export function Relocation({ currentFile }) {
     const [teams, setTeams] = useState([]);
     const [cities, setCities] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -57,7 +58,10 @@ export function Relocation() {
     if (loading) return <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center' }}>Loading relocation data...</div>;
 
     return (
-        <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+        !currentFile ? (
+            <FileRequiredPrompt />
+        ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
             <div className="glass-panel" style={{ padding: '1.5rem', marginBottom: '1rem' }}>
                 <h1 style={{ margin: 0 }}>Team Relocation</h1>
                 <div style={{ color: 'var(--text-muted)', marginTop: '0.5rem' }}>
@@ -174,5 +178,6 @@ export function Relocation() {
                 </div>
             )}
         </div>
+        )
     );
 }

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { coachesApi, teamsApi } from '../api';
 import { CoachEditorModal } from './CoachEditorModal';
+import { FileRequiredPrompt } from './FileRequiredPrompt';
 
 const POSITION_LABELS = {
     0: 'Head Coach',
@@ -9,7 +10,7 @@ const POSITION_LABELS = {
     3: 'Special Teams'
 };
 
-export function CoachList() {
+export function CoachList({ currentFile }) {
     const [coaches, setCoaches] = useState([]);
     const [teams, setTeams] = useState({});
     const [loading, setLoading] = useState(true);
@@ -78,7 +79,10 @@ export function CoachList() {
     if (error) return <div className="p-4 text-error-color">{error}</div>;
 
     return (
-        <>
+        !currentFile ? (
+            <FileRequiredPrompt />
+        ) : (
+            <>
             <div className="glass-panel" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', gap: '1rem', alignItems: 'center' }}>
                     <input
@@ -189,5 +193,6 @@ export function CoachList() {
                 />
             )}
         </>
+        )
     );
 }

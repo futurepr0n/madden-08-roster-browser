@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { playersApi, teamsApi } from '../api';
+import { FileRequiredPrompt } from './FileRequiredPrompt';
 
 const POSITION_NAMES = ['QB', 'HB', 'FB', 'WR', 'TE', 'LT', 'LG', 'C', 'RG', 'RT', 'LE', 'RE', 'DT', 'LOLB', 'MLB', 'ROLB', 'CB', 'FS', 'SS', 'K', 'P'];
 
-export function FreeAgency() {
+export function FreeAgency({ currentFile }) {
     const [players, setPlayers] = useState([]);
     const [teams, setTeams] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -56,7 +57,10 @@ export function FreeAgency() {
     if (error) return <div className="glass-panel" style={{ padding: '2rem', color: '#e74c3c' }}>{error}</div>;
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        !currentFile ? (
+            <FileRequiredPrompt />
+        ) : (
+            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold' }}>Free Agency</h2>
                 <span style={{ color: 'var(--text-muted)' }}>{players.length} free agents</span>
@@ -172,6 +176,7 @@ export function FreeAgency() {
                 />
             )}
         </div>
+        )
     );
 }
 

@@ -15,6 +15,8 @@ import { CoachList } from './components/CoachEditor';
 import { fileApi, explorerApi } from './api';
 import { TableExplorer } from './pages/TableExplorer';
 import LogoExplorer from './components/LogoExplorer';
+import DebugEntries from './components/DebugEntries';
+import ImageEditor from './components/ImageEditor';
 import './index.css';
 
 function AppContent() {
@@ -96,15 +98,20 @@ function AppContent() {
                     )}
                 </div>
 
-                {currentFile && <Navigation />}
+                <Navigation currentFile={currentFile} />
 
-                {currentFile && (
-                    <div style={{ display: 'flex', gap: '1rem' }}>
-                        <button className="btn btn-secondary" onClick={handleCloseFile}>Close</button>
-                        <button className="btn" onClick={handleSaveFile}>Save</button>
-                        <button className="btn btn-primary" onClick={handleDownloadAndClose}>Download & Close</button>
-                    </div>
-                )}
+                <div style={{ display: 'flex', gap: '1rem' }}>
+                    {!currentFile && (
+                        <button className="btn btn-primary" onClick={() => {}}>Load File</button>
+                    )}
+                    {currentFile && (
+                        <>
+                            <button className="btn btn-secondary" onClick={handleCloseFile}>Close</button>
+                            <button className="btn" onClick={handleSaveFile}>Save</button>
+                            <button className="btn btn-primary" onClick={handleDownloadAndClose}>Download & Close</button>
+                        </>
+                    )}
+                </div>
             </header>
 
             <main style={{ flex: 1, overflow: 'hidden', padding: '1rem' }}>
@@ -114,22 +121,25 @@ function AppContent() {
                         <Routes>
                             <Route path="/explorer" element={<TableExplorer onFileLoaded={handleFileOpened} />} />
                             <Route path="/logos" element={<LogoExplorer />} />
+                            <Route path="/debug-entries" element={<DebugEntries />} />
+                            <Route path="/edit" element={<ImageEditor />} />
                             <Route path="*" element={<FileLoader onFileOpened={handleFileOpened} />} />
                         </Routes>
                     </div>
                 ) : (
                     <Routes>
-                        <Route path="/" element={<PlayerList key={refreshTrigger} onSelectPlayer={setSelectedPlayer} />} />
-                        <Route path="/teams" element={<TeamBrowser />} />
-                        <Route path="/stadiums" element={<Stadiums />} />
-                        <Route path="/relocation" element={<Relocation />} />
-                        <Route path="/trades" element={<TradeCenter />} />
-                        <Route path="/free-agency" element={<FreeAgency />} />
-                        <Route path="/depth-charts" element={<DepthCharts />} />
-                        <Route path="/draft" element={<DraftBoard />} />
-                        <Route path="/coaches" element={<CoachList />} />
+                        <Route path="/" element={<PlayerList currentFile={currentFile} key={refreshTrigger} onSelectPlayer={setSelectedPlayer} />} />
+                        <Route path="/teams" element={<TeamBrowser currentFile={currentFile} />} />
+                        <Route path="/stadiums" element={<Stadiums currentFile={currentFile} />} />
+                        <Route path="/relocation" element={<Relocation currentFile={currentFile} />} />
+                        <Route path="/trades" element={<TradeCenter currentFile={currentFile} />} />
+                        <Route path="/free-agency" element={<FreeAgency currentFile={currentFile} />} />
+                        <Route path="/depth-charts" element={<DepthCharts currentFile={currentFile} />} />
+                        <Route path="/draft" element={<DraftBoard currentFile={currentFile} />} />
+                        <Route path="/coaches" element={<CoachList currentFile={currentFile} />} />
                         <Route path="/explorer" element={<TableExplorer onFileLoaded={handleFileOpened} />} />
                         <Route path="/logos" element={<LogoExplorer />} />
+                        <Route path="/debug-entries" element={<DebugEntries />} />
                         <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                 )}

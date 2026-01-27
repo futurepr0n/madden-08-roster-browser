@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { playersApi, teamsApi } from '../api';
+import { FileRequiredPrompt } from './FileRequiredPrompt';
 
-export function PlayerList({ onSelectPlayer }) {
+export function PlayerList({ currentFile, onSelectPlayer }) {
     const [players, setPlayers] = useState([]);
-    const [teams, setTeams] = useState({}); // Map ID -> Name
-    const [teamList, setTeamList] = useState([]); // Array for dropdown
+    const [teams, setTeams] = useState({});
+    const [teamList, setTeamList] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [filter, setFilter] = useState('');
@@ -51,7 +52,10 @@ export function PlayerList({ onSelectPlayer }) {
     if (error) return <div className="p-4 text-error-color">{error}</div>;
 
     return (
-        <div className="glass-panel" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+        !currentFile ? (
+            <FileRequiredPrompt />
+        ) : (
+            <div className="glass-panel" style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
             <div style={{ padding: '1rem', borderBottom: '1px solid var(--border-color)', display: 'flex', gap: '1rem', alignItems: 'center' }}>
                 <input
                     type="text"
@@ -114,5 +118,6 @@ export function PlayerList({ onSelectPlayer }) {
                 </table>
             </div>
         </div>
+        )
     );
 }

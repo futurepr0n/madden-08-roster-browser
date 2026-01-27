@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { playersApi, teamsApi } from '../api';
 import { PlayerEditor } from './PlayerEditor';
+import { FileRequiredPrompt } from './FileRequiredPrompt';
 
 const POSITION_NAMES = ['QB', 'HB', 'FB', 'WR', 'TE', 'LT', 'LG', 'C', 'RG', 'RT', 'LE', 'RE', 'DT', 'LOLB', 'MLB', 'ROLB', 'CB', 'FS', 'SS', 'K', 'P'];
 
@@ -50,7 +51,7 @@ const SPECIAL_TEAMS_FIELD_POSITIONS = {
     P: { left: '60%', top: '50%' }
 };
 
-export function DepthCharts() {
+export function DepthCharts({ currentFile }) {
     const [teams, setTeams] = useState([]);
     const [selectedTeam, setSelectedTeam] = useState('');
     const [depthChart, setDepthChart] = useState(null);
@@ -135,7 +136,10 @@ export function DepthCharts() {
     const positions = Object.keys(fieldPositions);
 
     return (
-        <div className="glass-panel" style={{ height: '100%', display: 'flex', flexDirection: 'column', padding: '1rem' }}>
+        !currentFile ? (
+            <FileRequiredPrompt />
+        ) : (
+            <div className="glass-panel" style={{ height: '100%', display: 'flex', flexDirection: 'column', padding: '1rem' }}>
             <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
                 <select
                     value={selectedTeam}
@@ -339,5 +343,6 @@ export function DepthCharts() {
                 />
             )}
         </div>
+        )
     );
 }

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { teamsApi, draftApi } from '../api';
+import { FileRequiredPrompt } from './FileRequiredPrompt';
 
 const ROUND_NAMES = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th'];
 
-export function DraftBoard() {
+export function DraftBoard({ currentFile }) {
     const [picks, setPicks] = useState([]);
     const [teams, setTeams] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -54,7 +55,10 @@ export function DraftBoard() {
     if (error) return <div className="glass-panel" style={{ padding: '2rem', color: '#e74c3c' }}>{error}</div>;
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        !currentFile ? (
+            <FileRequiredPrompt />
+        ) : (
+            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <h2 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 'bold' }}>Draft Board</h2>
                 <span style={{ color: 'var(--text-muted)' }}>{picks.length} picks</span>
@@ -126,6 +130,7 @@ export function DraftBoard() {
                 />
             )}
         </div>
+        )
     );
 }
 

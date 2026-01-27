@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { teamsApi, tradesApi } from '../api';
+import { FileRequiredPrompt } from './FileRequiredPrompt';
 
 const DIVISION_MAP = {
     0: 'AFC North',
@@ -21,23 +22,21 @@ const CONFERENCE_MAP = {
 
 const POSITION_NAMES = ['QB', 'HB', 'FB', 'WR', 'TE', 'LT', 'LG', 'C', 'RG', 'RT', 'LE', 'RE', 'DT', 'LOLB', 'MLB', 'ROLB', 'CB', 'FS', 'SS', 'K', 'P'];
 
-export function TradeCenter() {
+export function TradeCenter({ currentFile }) {
     const [teams, setTeams] = useState([]);
     const [fantasyTeams, setFantasyTeams] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
     const [fileType, setFileType] = useState('Unknown');
 
-    const [mode, setMode] = useState('trade'); // 'trade' or 'fantasy'
+    const [mode, setMode] = useState('trade');
     const [commissionerMode, setCommissionerMode] = useState(false);
 
-    // Standard Trade State
     const [team1, setTeam1] = useState(null);
     const [team2, setTeam2] = useState(null);
     const [playersTeam1, setPlayersTeam1] = useState([]);
     const [playersTeam2, setPlayersTeam2] = useState([]);
 
-    // Fantasy Draft State
     const [fantasyTeam, setFantasyTeam] = useState(null);
     const [isDrafting, setIsDrafting] = useState(false);
 
@@ -227,7 +226,10 @@ export function TradeCenter() {
     const isFranchiseFile = fileType === 'Franchise';
 
     return (
-        <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        !currentFile ? (
+            <FileRequiredPrompt />
+        ) : (
+            <div style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
 
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -436,6 +438,7 @@ export function TradeCenter() {
                 </div>
             )}
         </div>
+        )
     );
 }
 

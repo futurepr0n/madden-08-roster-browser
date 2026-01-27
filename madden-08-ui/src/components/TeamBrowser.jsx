@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { teamsApi } from '../api';
+import { FileRequiredPrompt } from './FileRequiredPrompt';
 
 const POSITION_GROUPS = {
   QB: { name: 'Quarterbacks', color: '#e74c3c' },
@@ -60,7 +61,7 @@ const POSITION_TO_GROUP = {
   20: 'ST'
 };
 
-export function TeamBrowser() {
+export function TeamBrowser({ currentFile }) {
     const [teams, setTeams] = useState([]);
     const [filteredTeams, setFilteredTeams] = useState([]);
     const [selectedTeam, setSelectedTeam] = useState(null);
@@ -186,7 +187,10 @@ export function TeamBrowser() {
     if (error) return <div className="glass-panel" style={{ padding: '2rem', color: '#e74c3c' }}>{error}</div>;
 
     return (
-        <div style={{ display: 'flex', height: '100%', gap: '1rem' }}>
+        !currentFile ? (
+            <FileRequiredPrompt />
+        ) : (
+            <div style={{ display: 'flex', height: '100%', gap: '1rem' }}>
             <div className="glass-panel" style={{ width: '280px', padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
                 <div>
                     <label style={{ display: 'block', marginBottom: '0.5rem', fontSize: '0.9rem', color: 'var(--text-muted)' }}>Conference</label>
@@ -547,5 +551,6 @@ export function TeamBrowser() {
                 </div>
             )}
         </div>
+        )
     );
 }

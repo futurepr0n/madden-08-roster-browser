@@ -67,6 +67,7 @@ public class ImageConverter
                 DDSReader.DDSPixelFormat.X8R8G8B8 => ConvertX8R8G8B8(ddsImage.RawData, ddsImage.Width, ddsImage.Height),
                 DDSReader.DDSPixelFormat.RGB888 => ConvertRGB888(ddsImage.RawData, ddsImage.Width, ddsImage.Height),
                 DDSReader.DDSPixelFormat.RGB565 => ConvertRGB565(ddsImage.RawData, ddsImage.Width, ddsImage.Height),
+                DDSReader.DDSPixelFormat.P8 => ConvertP8ForDDS(ddsImage.RawData, ddsImage.Palette, ddsImage.Width, ddsImage.Height, ddsImage.HasAlpha),
                 _ => new ConvertedImage(false, $"Unsupported DDS format: {ddsImage.PixelFormat}", 0, 0, "", Array.Empty<byte>())
             };
         }
@@ -74,6 +75,63 @@ public class ImageConverter
         {
             return new ConvertedImage(false, $"DDS conversion error: {ex.Message}", 0, 0, "", Array.Empty<byte>());
         }
+    }
+
+    /// <summary>
+    /// Converts Paletted 8-bit DDS data to RGBA.
+    /// DDS P8 palette stores RGBA but the alpha channel is typically NOT used for transparency
+    /// in indexed images. GIMP and other tools ignore P8 alpha entirely.
+    /// We use RGB directly with full opacity, matching how GIMP renders these files.
+    /// </summary>
+    private static ConvertedImage ConvertP8ForDDS(byte[] data, byte[]? palette, int width, int height, bool hasAlphaFlag)
+    {
+        if (palette == null || palette.Length < 1024)
+            return new ConvertedImage(false, "Missing or invalid palette for P8 image", 0, 0, "", Array.Empty<byte>());
+
+        int pixelCount = width * height;
+        var rgba = new byte[pixelCount * 4];
+
+        for (int i = 0; i < pixelCount && i < data.Length; i++)
+        {
+            int paletteIndex = data[i];
+            int paletteOffset = paletteIndex * 4;
+
+            // DDS P8 palette is stored as BGRA (Windows RGBQUAD format), not RGBA!
+            // Alpha is ignored for indexed images (same behavior as GIMP DDS plugin)
+            byte b = palette[paletteOffset];
+            byte g = palette[paletteOffset + 1];
+            byte r = palette[paletteOffset + 2];
+            // Alpha (palette[paletteOffset + 3]) is intentionally ignored
+
+            rgba[i * 4] = r;
+            rgba[i * 4 + 1] = g;
+            rgba[i * 4 + 2] = b;
+            rgba[i * 4 + 3] = 255; // Fully opaque
+        }
+
+        return ConvertRGBA8888(rgba, width, height);
+    }
+
+    /// <summary>
+    /// Checks if a P8 palette has meaningful alpha values (not just 0 and 255).
+    /// </summary>
+    private static bool HasMeaningfulAlpha(byte[] palette)
+    {
+        int uniqueAlphas = 0;
+        bool[] seen = new bool[256];
+
+        for (int i = 3; i < palette.Length && i < 1024; i += 4)
+        {
+            byte alpha = palette[i];
+            if (!seen[alpha])
+            {
+                seen[alpha] = true;
+                uniqueAlphas++;
+                // If we have more than 2 unique alpha values, there's meaningful alpha data
+                if (uniqueAlphas > 2) return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -172,6 +230,62 @@ public class ImageConverter
             rgba[i * 4 + 1] = g;
             rgba[i * 4 + 2] = b;
             rgba[i * 4 + 3] = 255;
+        }
+
+        return ConvertRGBA8888(rgba, width, height);
+    }
+
+    /// <summary>
+    /// Converts Paletted 8-bit data to RGBA.
+    /// </summary>
+    /// <param name="compositeWithBlack">If true, alpha-blend with black background (preserves gradients while making transparent areas black)</param>
+    public static ConvertedImage ConvertP8(byte[] data, byte[]? palette, int width, int height, bool hasAlphaFlag, bool swapRedBlue = false, bool compositeWithBlack = false)
+    {
+        if (palette == null || palette.Length < 1024)
+            return new ConvertedImage(false, "Missing or invalid palette for P8 image", 0, 0, "", Array.Empty<byte>());
+
+        // If DDPF_ALPHAPIXELS flag is NOT set, we ignore palette alpha
+        bool ignoreAlpha = !hasAlphaFlag;
+
+        int pixelCount = width * height;
+        var rgba = new byte[pixelCount * 4];
+
+        for (int i = 0; i < pixelCount && i < data.Length; i++)
+        {
+            int paletteIndex = data[i];
+            int paletteOffset = paletteIndex * 4;
+
+            // Palette is typically BGRA in DDS, but can be RGBA in other formats
+            byte b = palette[paletteOffset];
+            byte g = palette[paletteOffset + 1];
+            byte r = palette[paletteOffset + 2];
+            byte a = palette[paletteOffset + 3];
+
+            if (swapRedBlue)
+            {
+                // Input was RGBA, so we read R as B, B as R. Swap them back.
+                (r, b) = (b, r);
+            }
+
+            // If flag says no alpha, force opaque
+            if (ignoreAlpha) a = 255;
+
+            // If compositing with black, alpha-blend the color onto black background
+            // This preserves gradient/shine effects while making transparent areas black
+            if (compositeWithBlack && a < 255)
+            {
+                // Alpha blend: output = foreground * alpha / 255 + background * (255 - alpha) / 255
+                // Since background is black (0,0,0), it simplifies to: output = foreground * alpha / 255
+                r = (byte)(r * a / 255);
+                g = (byte)(g * a / 255);
+                b = (byte)(b * a / 255);
+                a = 255; // Result is fully opaque
+            }
+
+            rgba[i * 4] = r;
+            rgba[i * 4 + 1] = g;
+            rgba[i * 4 + 2] = b;
+            rgba[i * 4 + 3] = a;
         }
 
         return ConvertRGBA8888(rgba, width, height);

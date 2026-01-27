@@ -21,6 +21,9 @@ public class DraftController : ControllerBase
         if (!_maddenService.IsOpen)
             return BadRequest("No file open");
 
+        if (_maddenService.FileType == FileType.Roster)
+            return Ok(new List<DraftPick>());
+
         return Ok(_maddenService.Execute(api => api.DraftPicks));
     }
 
@@ -29,6 +32,9 @@ public class DraftController : ControllerBase
     {
         if (!_maddenService.IsOpen || _maddenService.Api == null)
             return BadRequest("No file open");
+
+        if (_maddenService.FileType == FileType.Roster)
+            return BadRequest("Draft picks are not supported in Roster files.");
 
         try
         {

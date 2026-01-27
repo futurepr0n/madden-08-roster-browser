@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(powershell -Command \"Format-Hex ''Madden DAT Decryptor\\\\SingleFile\\\\File1.DDS'' | Select-Object -First 50\")",
+      "Bash(powershell -Command \"\\(Get-Item ''Madden DAT Decryptor\\\\SingleFile\\\\File1.DDS''\\).Length\")",
+      "Bash(powershell -Command \"Format-Hex ''Madden DAT Decryptor\\\\SingleFile\\\\File1.DDS'' -Offset 0x480 -Count 64\")",
+      "Bash(python:*)",
+      "Bash(dir /b /s \"c:\\\\Users\\\\Mark\\\\Development\\\\madden-08-roster-browser\\\\Madden-DAT-Decryptor\")",
+      "Bash(timeout:*)",
+      "Bash(curl:*)",
+      "Bash(powershell -Command \"Start-Sleep -Seconds 5; Invoke-WebRequest -Uri ''http://localhost:5059/api/files/debug/compare?maxEntries=5'' -UseBasicParsing | Select-Object -ExpandProperty Content\")",
+      "Bash(powershell:*)",
+      "Bash(dir \"C:\\\\Users\\\\Mark\\\\Development\\\\madden-08-roster-browser\\\\Madden-DAT-Decryptor\\\\SingleFile\\\\*.DDS\")",
+      "Bash(dotnet test:*)",
+      "Bash(git rm:*)",
+      "Bash(npm run lint)"
+    ]
+  }
+}

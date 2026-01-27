@@ -1,11 +1,93 @@
-react-dom_client.js?v=da50c159:20103 Download the React DevTools for a better development experience: https://react.dev/link/react-devtools
-LogoExplorer.jsx:65 Loading local file...
-LogoExplorer.jsx:72 Response status: 200
-LogoExplorer.jsx:73 Response ok: true
-LogoExplorer.jsx:82 API response: Object
-LogoExplorer.jsx:84 Loaded undefined valid logos from undefined total entries
-LogoExplorer.jsx:65 Loading local file...
-LogoExplorer.jsx:72 Response status: 200
-LogoExplorer.jsx:73 Response ok: true
-LogoExplorer.jsx:82 API response: {filePath: 'C:\\Users\\Mark\\Development\\madden-08-roster-browser\\Madden08.Server\\UIS_LIB_TEAM_LOGOS.dat', totalFound: 0, validImages: 0, logos: Array(0)}
-LogoExplorer.jsx:84 Loaded undefined valid logos from undefined total entries
+Building...
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\Madden08.API.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 3.1.5 has a known high severity vulnerability, https://github.com/advisories/GHSA-2cmq-823j-5qj8
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\Madden08.API.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 3.1.5 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-rxmq-m78w-7wmc
+C:\Program Files\dotnet\sdk\9.0.307\Microsoft.Common.CurrentVersion.targets(887,5): warning MSB3539: The value of the property "BaseIntermediateOutputPath" was modified after it was used by MSBuild which can lead to unexpected build results. Tools such as NuGet will write outputs to the path specified by the "MSBuildProjectExtensionsPath" instead. To set this property, you must do so before Microsoft.Common.props is imported, for example by using Directory.Build.props.  For more information, please visit https://go.microsoft.com/fwlink/?linkid=869650"
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\Madden08.API.csproj : warning NU1903: Package 'SixLabors.ImageSharp' 3.1.5 has a known high severity vulnerability, https://github.com/advisories/GHSA-2cmq-823j-5qj8
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\Madden08.API.csproj : warning NU1902: Package 'SixLabors.ImageSharp' 3.1.5 has a known moderate severity vulnerability, https://github.com/advisories/GHSA-rxmq-m78w-7wmc
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Diagnostics\DatFileDiagnostics.cs(5,14): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileDiagnostics'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Diagnostics\DatFileDiagnostics.cs(7,24): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileDiagnostics.Analyze(string)'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileEditor.cs(5,14): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileEditor'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileEditor.cs(10,12): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileEditor.DatFileEditor(string)'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileEditor.cs(16,39): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileEditor.GetEntries()'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileEditor.cs(21,33): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileEditor.GetEntry(int)'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileEditor.cs(26,17): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileEditor.ReplaceImage(int, byte[])'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileEditor.cs(31,17): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileEditor.ReplaceImageWithCompression(int, byte[], int)'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileEditor.cs(36,17): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileEditor.Save(string?)'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(5,14): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(9,12): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.DatFileExplorer(string)'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(14,19): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(14,19): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult.FileEntryResult(int, int, string, int, int, bool, string, byte[], byte[])'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(15,13): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult.Index'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(16,13): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult.Size'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(17,16): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult.Format'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(18,13): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult.Width'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(19,13): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult.Height'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(20,14): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult.IsValid'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(21,16): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult.ErrorMessage'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(22,16): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult.RawData'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(23,16): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.FileEntryResult.PNGData'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\DatFileExplorer.cs(26,34): warning CS1591: Missing XML comment for publicly visible type or member 'DatFileExplorer.GetEntries()'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\TableExplorer\TableSchema.cs(3,15): warning CS1591: Missing XML comment for publicly visible type or member 'TableSchema'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\TableExplorer\TableSchema.cs(3,15): warning CS1591: Missing XML comment for publicly visible type or member 'TableSchema.TableSchema(string, int, int, string)'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\TableExplorer\TableSchema.cs(3,34): warning CS1591: Missing XML comment for publicly visible type or member 'TableSchema.Name'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\TableExplorer\TableSchema.cs(3,44): warning CS1591: Missing XML comment for publicly visible type or member 'TableSchema.RecordCount'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\TableExplorer\TableSchema.cs(3,61): warning CS1591: Missing XML comment for publicly visible type or member 'TableSchema.FieldCount'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\TableExplorer\TableSchema.cs(3,80): warning CS1591: Missing XML comment for publicly visible type or member 'TableSchema.Description'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(6,14): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(10,12): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.TeamLogoReader(string)'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(15,19): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(15,19): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult.LogoResult(int, int, string, int, int, bool, string, byte[], byte[])'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(16,13): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult.Index'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(17,13): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult.Size'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(18,16): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult.Format'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(19,13): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult.Width'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(20,13): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult.Height'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(21,14): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult.IsValid'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(22,16): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult.ErrorMessage'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(23,16): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult.RawData'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(24,16): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.LogoResult.PNGData'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\Domain\Team\TeamLogoReader.cs(27,29): warning CS1591: Missing XML comment for publicly visible type or member 'TeamLogoReader.GetLogos()'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSBuilder.cs(3,21): warning CS1591: Missing XML comment for publicly visible type or member 'DDSBuilder'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSBuilder.cs(5,26): warning CS1591: Missing XML comment for publicly visible type or member 'DDSBuilder.BuildDDSP8(int, int, byte[], List<byte[]>)'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(31,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormatFlags.DDPF_ALPHAPIXELS'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(32,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormatFlags.DDPF_ALPHA'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(33,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormatFlags.DDPF_FOURCC'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(34,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormatFlags.DDPF_RGB'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(35,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormatFlags.DDPF_PALETTEINDEXED8'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(36,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormatFlags.DDPF_RGB_STANDARD'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(37,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormatFlags.DDPF_LUMINANCE'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(45,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormat.Unknown'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(46,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormat.DXT1'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(47,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormat.DXT3'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(48,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormat.DXT5'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(49,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormat.ARGB8888'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(50,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormat.RGB888'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(51,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormat.RGB565'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(52,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormat.A8R8G8B8'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(53,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormat.X8R8G8B8'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\DDSReader.cs(54,9): warning CS1591: Missing XML comment for publicly visible type or member 'DDSReader.DDSPixelFormat.P8'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\FSHReader.cs(28,9): warning CS1591: Missing XML comment for publicly visible type or member 'FSHReader.FSHPixelFormat.Unknown'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\FSHReader.cs(29,9): warning CS1591: Missing XML comment for publicly visible type or member 'FSHReader.FSHPixelFormat.RGBA8888'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\FSHReader.cs(30,9): warning CS1591: Missing XML comment for publicly visible type or member 'FSHReader.FSHPixelFormat.RGB565'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\FSHReader.cs(31,9): warning CS1591: Missing XML comment for publicly visible type or member 'FSHReader.FSHPixelFormat.DXT1'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\FSHReader.cs(32,9): warning CS1591: Missing XML comment for publicly visible type or member 'FSHReader.FSHPixelFormat.DXT3'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\FSHReader.cs(33,9): warning CS1591: Missing XML comment for publicly visible type or member 'FSHReader.FSHPixelFormat.DXT5'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\FSHReader.cs(34,9): warning CS1591: Missing XML comment for publicly visible type or member 'FSHReader.FSHPixelFormat.PAL8'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\FSHReader.cs(35,9): warning CS1591: Missing XML comment for publicly visible type or member 'FSHReader.FSHPixelFormat.PAL4'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\ImageConverter.cs(242,51): warning CS1573: Parameter 'data' has no matching param tag in the XML comment for 'ImageConverter.ConvertP8(byte[], byte[]?, int, int, bool, bool, bool)' (but other parameters do)
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\ImageConverter.cs(242,65): warning CS1573: Parameter 'palette' has no matching param tag in the XML comment for 'ImageConverter.ConvertP8(byte[], byte[]?, int, int, bool, bool, bool)' (but other parameters do)
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\ImageConverter.cs(242,78): warning CS1573: Parameter 'width' has no matching param tag in the XML comment for 'ImageConverter.ConvertP8(byte[], byte[]?, int, int, bool, bool, bool)' (but other parameters do)
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\ImageConverter.cs(242,89): warning CS1573: Parameter 'height' has no matching param tag in the XML comment for 'ImageConverter.ConvertP8(byte[], byte[]?, int, int, bool, bool, bool)' (but other parameters do)
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\ImageConverter.cs(242,102): warning CS1573: Parameter 'hasAlphaFlag' has no matching param tag in the XML comment for 'ImageConverter.ConvertP8(byte[], byte[]?, int, int, bool, bool, bool)' (but other parameters do)
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\ImageConverter.cs(242,121): warning CS1573: Parameter 'swapRedBlue' has no matching param tag in the XML comment for 'ImageConverter.ConvertP8(byte[], byte[]?, int, int, bool, bool, bool)' (but other parameters do)
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\MMAPReader.cs(10,18): warning CS1591: Missing XML comment for publicly visible type or member 'MMAPReader.MMAPResult'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\MMAPReader.cs(12,21): warning CS1591: Missing XML comment for publicly visible type or member 'MMAPReader.MMAPResult.IsValid'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\MMAPReader.cs(13,23): warning CS1591: Missing XML comment for publicly visible type or member 'MMAPReader.MMAPResult.PixelData'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\MMAPReader.cs(14,23): warning CS1591: Missing XML comment for publicly visible type or member 'MMAPReader.MMAPResult.Palette'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\MMAPReader.cs(15,20): warning CS1591: Missing XML comment for publicly visible type or member 'MMAPReader.MMAPResult.Width'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\MMAPReader.cs(16,20): warning CS1591: Missing XML comment for publicly visible type or member 'MMAPReader.MMAPResult.Height'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\MMAPReader.cs(17,23): warning CS1591: Missing XML comment for publicly visible type or member 'MMAPReader.MMAPResult.ErrorMessage'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\MMAPReader.cs(18,21): warning CS1591: Missing XML comment for publicly visible type or member 'MMAPReader.MMAPResult.HasAlpha'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\MMAPReader.cs(21,30): warning CS1591: Missing XML comment for publicly visible type or member 'MMAPReader.Parse(byte[])'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\RefPackCompressor.cs(3,21): warning CS1591: Missing XML comment for publicly visible type or member 'RefPackCompressor'
+C:\Users\Mark\Development\madden-08-roster-browser\Madden08.API\src\IO\RefPackCompressor.cs(5,26): warning CS1591: Missing XML comment for publicly visible type or member 'RefPackCompressor.Compress(byte[])'

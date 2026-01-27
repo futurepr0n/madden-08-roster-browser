@@ -17,7 +17,9 @@ public class DDSReader
         int MipmapCount,
         int DataOffset,
         int DataSize,
-        byte[] RawData
+        byte[] RawData,
+        byte[]? Palette = null,
+        bool HasAlpha = false
     );
 
     /// <summary>
@@ -29,8 +31,9 @@ public class DDSReader
         DDPF_ALPHAPIXELS = 0x00000001,
         DDPF_ALPHA = 0x00000002,
         DDPF_FOURCC = 0x00000004,
-        DDPF_RGB = 0x00000008,
-        DDPF_YUV = 0x00000010,
+        DDPF_RGB = 0x00000008, 
+        DDPF_PALETTEINDEXED8 = 0x00000020, 
+        DDPF_RGB_STANDARD = 0x00000040,
         DDPF_LUMINANCE = 0x00020000
     }
 
@@ -47,7 +50,8 @@ public class DDSReader
         RGB888,
         RGB565,
         A8R8G8B8,
-        X8R8G8B8
+        X8R8G8B8,
+        P8 // Paletted 8-bit
     }
 
     /// <summary>
@@ -62,6 +66,7 @@ public class DDSReader
         public uint PitchOrLinearSize;
         public uint Depth;
         public uint MipmapCount;
+        // Reserved1 [11]
         public uint Reserved1_0;
         public uint Reserved1_1;
         public uint Reserved1_2;
@@ -73,6 +78,9 @@ public class DDSReader
         public uint Reserved1_8;
         public uint Reserved1_9;
         public uint Reserved1_10;
+        
+        // Pixel Format Structure (32 bytes)
+        public uint PFSize; // Struct size (32)
         public DDSPixelFormatFlags PFFlags;
         public uint FourCC;
         public uint RGBBitCount;
@@ -80,6 +88,7 @@ public class DDSReader
         public uint GBitMask;
         public uint BBitMask;
         public uint ABitMask;
+        
         public uint Caps;
         public uint Caps2;
         public uint Caps3;
@@ -101,25 +110,49 @@ public class DDSReader
     /// </summary>
     public static DDSResult Parse(byte[] data)
     {
-        if (data.Length < 128) // "DDS " (4) + header (124)
+        if (data.Length < 128) 
+        {
+            Console.WriteLine($"[DDSReader] Fail: Data length {data.Length} < 128");
             return new DDSResult(false, "File too small to be DDS", null);
+        }
 
         // Check for DDS magic
         var magic = Encoding.ASCII.GetString(data, 0, 4);
         if (magic != "DDS ")
+        {
+            Console.WriteLine($"[DDSReader] Fail: Magic mismatch '{magic}'");
             return new DDSResult(false, "Invalid DDS magic", null);
+        }
 
         // Parse header
         var header = ParseHeader(data, 4);
         if (header == null)
+        {
+            Console.WriteLine($"[DDSReader] Fail: Header parse failed (Size mismatch or read error)");
             return new DDSResult(false, "Invalid DDS header", null);
+        }
 
         // Parse pixel format
         var pixelFormat = ParsePixelFormat(header.Value);
 
         // Calculate data offset (after magic + header)
-        int dataOffset = 4 + 124; // magic + header size
+        int headerSize = 4 + 124;
+        int dataOffset = headerSize;
+        byte[]? palette = null;
+
+        // If P8, read palette (256 * 4 bytes = 1024 bytes)
+        if (pixelFormat == DDSPixelFormat.P8)
+        {
+            if (data.Length < headerSize + 1024)
+                return new DDSResult(false, "File too small for P8 palette", null);
+            
+            palette = new byte[1024];
+            Array.Copy(data, headerSize, palette, 0, 1024);
+            dataOffset += 1024;
+        }
+
         int dataSize = data.Length - dataOffset;
+        if (dataSize < 0) dataSize = 0;
 
         var imageData = new DDSImage(
             (int)header.Value.Width,
@@ -128,7 +161,9 @@ public class DDSReader
             (int)header.Value.MipmapCount,
             dataOffset,
             dataSize,
-            data.AsSpan(dataOffset, dataSize).ToArray()
+            data.AsSpan(dataOffset, dataSize).ToArray(),
+            palette,
+            (header.Value.PFFlags & DDSPixelFormatFlags.DDPF_ALPHAPIXELS) != 0
         );
 
         return new DDSResult(true, "", imageData);
@@ -171,6 +206,7 @@ public class DDSReader
         header.Reserved1_10 = reader.ReadUInt32();
 
         // Parse pixel format section (32 bytes)
+        header.PFSize = reader.ReadUInt32(); // Read the structure size (correction from previous bug)
         header.PFFlags = (DDSPixelFormatFlags)reader.ReadUInt32();
         header.FourCC = reader.ReadUInt32();
         header.RGBBitCount = reader.ReadUInt32();
@@ -211,8 +247,24 @@ public class DDSReader
             };
         }
 
-        // Check for uncompressed formats
-        if ((header.PFFlags & DDSPixelFormatFlags.DDPF_RGB) != 0)
+        // Check for Paletted 8-bit
+        // Some P8 DDS files use flag 0x20
+        bool hasP8Flag = (header.PFFlags & DDSPixelFormatFlags.DDPF_PALETTEINDEXED8) != 0;
+        if (hasP8Flag && header.RGBBitCount == 8)
+        {
+            return DDSPixelFormat.P8;
+        }
+
+        // Check for uncompressed RGB (0x40 or 0x8 or just count=32/24/16)
+        bool hasRGB = (header.PFFlags & (DDSPixelFormatFlags.DDPF_RGB | DDSPixelFormatFlags.DDPF_RGB_STANDARD)) != 0;
+        
+        // Also check if it's 8-bit uncompressed which implies paletted in old DDS
+        if (header.RGBBitCount == 8 && header.RBitMask == 0) // No bitmasks usually means palette index
+        {
+             return DDSPixelFormat.P8;
+        }
+
+        if (hasRGB || header.RGBBitCount > 8)
         {
             return header.RGBBitCount switch
             {
