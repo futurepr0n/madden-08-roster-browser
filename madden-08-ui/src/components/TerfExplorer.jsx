@@ -33,6 +33,7 @@ export function TerfExplorer({ terfData: propTerfData, onTerfLoaded, onTerfClear
     const [page, setPage] = useState(0);
     const [workspaceFiles, setWorkspaceFiles] = useState([]);
     const [loadingWsFiles, setLoadingWsFiles] = useState(false);
+    const [selectedWsFile, setSelectedWsFile] = useState('');
     const PAGE_SIZE = 50;
 
     // Use prop data if provided, otherwise use local state
@@ -112,7 +113,6 @@ export function TerfExplorer({ terfData: propTerfData, onTerfLoaded, onTerfClear
         }
         setSelectedEntry(null);
         setPage(0);
-        setWorkspaceFiles([]);
     }, [currentWorkspace]);
 
     const fetchDataFiles = useCallback(async () => {
@@ -340,12 +340,13 @@ export function TerfExplorer({ terfData: propTerfData, onTerfLoaded, onTerfClear
                             <div style={{ opacity: 0.6, fontSize: '0.85rem' }}>Loading workspace files...</div>
                         ) : (
                             <select
+                                value={selectedWsFile}
                                 onChange={(e) => {
-                                    const file = workspaceFiles.find(f => f.fullPath === e.target.value);
+                                    const path = e.target.value;
+                                    const file = workspaceFiles.find(f => f.fullPath === path);
                                     if (file) loadDataFile({ path: file.fullPath, name: file.fileName, size: file.size });
-                                    e.target.value = '';
+                                    setSelectedWsFile('');
                                 }}
-                                defaultValue=""
                                 style={{
                                     width: '100%',
                                     padding: '0.5rem',
