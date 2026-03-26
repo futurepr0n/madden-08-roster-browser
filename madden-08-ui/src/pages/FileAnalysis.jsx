@@ -23,6 +23,7 @@ export function FileAnalysis({ onFileLoaded, onTerfLoaded, onPlaybookFileLoaded,
                     ? workspaceApi.getFiles().catch(() => [])
                     : Promise.resolve([])
             ]);
+            if (!currentWorkspace) setAnalysis(null);
             setFiles(sampleData.files || []);
             setWorkspaceFiles(wsFiles || []);
         } catch (err) {
@@ -35,11 +36,6 @@ export function FileAnalysis({ onFileLoaded, onTerfLoaded, onPlaybookFileLoaded,
     useEffect(() => {
         fetchFiles();
     }, [fetchFiles]);
-
-    // Clear stale analysis when workspace is closed or deleted
-    useEffect(() => {
-        if (!currentWorkspace) setAnalysis(null);
-    }, [currentWorkspace]);
 
     const handleAnalyze = async (filePath) => {
         setAnalyzing(true);
