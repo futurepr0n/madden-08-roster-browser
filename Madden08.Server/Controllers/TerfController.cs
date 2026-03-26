@@ -185,7 +185,7 @@ public class TerfController : ControllerBase
     public IActionResult GetWorkspaceFiles()
     {
         if (!_workspaceService.HasActiveWorkspace)
-            return NotFound(new { error = "No active workspace" });
+            return BadRequest(new { error = "No active workspace" });
 
         var allFiles = _workspaceService.GetPlaygroundFiles();
         var terfFiles = new List<object>();
