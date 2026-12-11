@@ -20,14 +20,59 @@ public class LinkCheckerTests
         Assert.AreEqual(0, LinkChecker.Check(Teams, [new(1, 1, "Ben Johnson", 0, 0), new(2, 19, "Dan Campbell", 18, 18)], Catalog, Valid).Count);
 
     [TestMethod]
-    public void ChiDefenseOnTen_WarnsWithOwnFix()
+    public void ChiDefenseOnTen_WhileOwnNamePlaybookExists_WarnsWithFix()
     {
-        var issues = LinkChecker.Check(Teams, [new(7, 1, "Matt Eberflus", 0, 29), new(2, 19, "Dan Campbell", 18, 18)], Catalog, Valid);
+        var issues = LinkChecker.Check(Teams, [new(7, 1, "Ben Johnson", 0, 29), new(2, 19, "Dan Campbell", 18, 18)], Catalog, Valid);
         var i = issues.Single();
         Assert.AreEqual("coach-other-team:1:defense", i.Id);
         Assert.AreEqual("warning", i.Severity);
         StringAssert.Contains(i.Message, "TEN - B.Callahan");
+        StringAssert.Contains(i.Message, "CHI - B.Johnson");
         Assert.AreEqual(new LinkFix(7, "defense", 0), i.Fix);
+    }
+
+    [TestMethod]
+    public void CampbellOnMia_WhileDetCampbellExists_WarnsWithFixToHisPlaybook()
+    {
+        var i = LinkChecker.Check(Teams, [new(7, 1, "Ben Johnson", 0, 0), new(2, 19, "Dan Campbell", 11, 18)], Catalog, Valid).Single();
+        Assert.AreEqual(("coach-other-team:19:offense", "warning"), (i.Id, i.Severity));
+        Assert.AreEqual(new LinkFix(2, "offense", 18), i.Fix);
+    }
+
+    [TestMethod]
+    public void NoPlaybookCarriesCoachName_BorrowedInfoWithoutFix()
+    {
+        var i = LinkChecker.Check(Teams, [new(7, 1, "Matt Eberflus", 0, 29), new(2, 19, "Dan Campbell", 18, 18)], Catalog, Valid).Single();
+        Assert.AreEqual(("coach-borrowed-playbook:1:defense", "info"), (i.Id, i.Severity));
+        StringAssert.Contains(i.Message, "TEN - B.Callahan");
+        Assert.IsNull(i.Fix);
+    }
+
+    [TestMethod]
+    public void CoachOnAnotherTeamsPlaybookNamedAfterHim_NoIssue()
+    {
+        var teams = Teams.Concat([new TeamLink(24, "LAC", 23, 23)]).ToList();
+        var cat = Catalog.Concat([new CatalogEntry("BAL - J. Harbaugh", true, 2, 42, []), new CatalogEntry("BAL - J. Harbaugh", false, 2, 2, []),
+                                  new CatalogEntry("LAC - B.Staley", true, 23, 63, []), new CatalogEntry("LAC - B.Staley", false, 23, 23, [])]).ToList();
+        var issues = LinkChecker.Check(teams, [new(7, 1, "Ben Johnson", 0, 0), new(2, 19, "Dan Campbell", 18, 18), new(9, 24, "Jim Harbaugh", 2, 2)],
+                                       cat, new HashSet<int> { 0, 2, 18, 23, 40, 42, 58, 63 });
+        Assert.AreEqual(0, issues.Count, string.Join("; ", issues.Select(x => x.Message)));
+    }
+
+    [TestMethod]
+    public void LabelCoach_ParsesInitialAndSurname()
+    {
+        Assert.IsTrue(LinkChecker.LabelNamesCoach("DET - D.Campbell", "Dan Campbell"));
+        Assert.IsTrue(LinkChecker.LabelNamesCoach("BAL - J. Harbaugh", "Jim Harbaugh"));
+        Assert.IsTrue(LinkChecker.LabelNamesCoach("PIT - M.Tomlin", "Mike Tomlin Jr."));
+        Assert.IsFalse(LinkChecker.LabelNamesCoach("MIA - M.McDaniel", "Dan Campbell"));
+        Assert.IsFalse(LinkChecker.LabelNamesCoach("West Coast", "Dan Campbell"));
+        Assert.IsFalse(LinkChecker.LabelNamesCoach("DET - K.Campbell", "Dan Campbell"));
+        Assert.IsTrue(LinkChecker.LabelNamesCoach("LAC - Jim Harbaugh", "Jim Harbaugh"), "full first name in label");
+        Assert.IsFalse(LinkChecker.LabelNamesCoach("BAL - John Harbaugh", "Jim Harbaugh"));
+        Assert.IsTrue(LinkChecker.LabelNamesCoach("DAL - B.Schottenheime", "B.Schottenheimer"), "truncated label, initial-only coach name");
+        Assert.IsTrue(LinkChecker.LabelNamesCoach("DAL - B.Schottenheime", "Brian Schottenheimer"));
+        Assert.IsFalse(LinkChecker.LabelNamesCoach("DAL - B.Sch", "Brian Schottenheimer"), "too short to trust a prefix");
     }
 
     [TestMethod]
@@ -46,11 +91,13 @@ public class LinkCheckerTests
     }
 
     [TestMethod]
-    public void NoCatalog_SingleWarning_CoachRulesStillRun()
+    public void NoCatalog_SingleWarning_HeadCoachRulesStillRun_PlaybookNamesNotJudged()
     {
-        var issues = LinkChecker.Check(Teams, [new(7, 1, "X", 0, 29), new(2, 19, "Y", 18, 18)], null, null);
+        var issues = LinkChecker.Check(Teams, [new(7, 1, "X", 0, 29), new(8, 1, "Z", 0, 0)], null, null);
         Assert.AreEqual(1, issues.Count(x => x.Kind == "catalog-unavailable"));
-        Assert.IsTrue(issues.Any(x => x.Kind == "coach-other-team"));
+        Assert.IsTrue(issues.Any(x => x.Kind == "two-head-coaches"), "team rules still run");
+        Assert.IsTrue(issues.Any(x => x.Kind == "no-head-coach"));
+        Assert.IsFalse(issues.Any(x => x.Kind.StartsWith("coach-")), "without names, coach/playbook pairing isn't judged");
     }
 
     [TestMethod]

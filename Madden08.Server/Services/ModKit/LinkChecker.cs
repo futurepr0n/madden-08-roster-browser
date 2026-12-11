@@ -26,6 +26,34 @@ public static class LinkChecker
     /// <summary>PLAB ids 0..31 are team playbooks; 32+ are generic ("4-3", "West Coast", "Custom Playbook").</summary>
     public const int GenericPlaybookStart = 32;
 
+    static string Letters(string x) => new(x.Where(char.IsLetter).Select(char.ToLowerInvariant).ToArray());
+
+    /// <summary>
+    /// True when a playbook label ("DET - D.Campbell", "BAL - J. Harbaugh") names this coach: same first initial and surname.
+    /// JINX identifies playbooks by coach and reuses them when coaches move.
+    /// </summary>
+    public static bool LabelNamesCoach(string label, string coachName)
+    {
+        int dash = label.IndexOf(" - ", StringComparison.Ordinal);
+        if (dash < 0) return false;
+        var (given, surname) = SplitName(label[(dash + 3)..]);
+        var (cGiven, cSurname) = SplitName(coachName);
+        if (given.Length == 0 || surname.Length == 0 || cGiven.Length == 0 || cSurname.Length == 0) return false;
+        // Given name: an initial ("D.") or a full name ("Jim"); either side may be the shorter one.
+        bool givenOk = cGiven.StartsWith(given) || given.StartsWith(cGiven);
+        // Surname: exact, or a label cut off by the name-length limit ("B.Schottenheime").
+        bool surnameOk = surname == cSurname || (surname.Length >= 8 && cSurname.StartsWith(surname));
+        return givenOk && surnameOk;
+    }
+
+    /// <summary>"D.Campbell" / "J. Harbaugh" / "Jim Harbaugh" / "Mike Tomlin Jr." → (given, surname) as lowercase letters.</summary>
+    static (string Given, string Surname) SplitName(string name)
+    {
+        var words = name.Replace(".", ". ").Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Where(w => Letters(w) is not ("" or "jr" or "sr" or "ii" or "iii" or "iv")).ToList();
+        return words.Count < 2 ? ("", "") : (Letters(words[0]), Letters(words[^1]));
+    }
+
     public static List<LinkIssue> Check(IReadOnlyList<TeamLink> teams, IReadOnlyList<HeadCoach> coaches,
                                         IReadOnlyList<CatalogEntry>? catalog, ISet<int>? validGameDataEntries,
                                         string? entriesError = null)
@@ -80,14 +108,22 @@ public static class LinkChecker
                             $"{team.Abbrev} {side} playbook \"{Name(offense, id)}\" (GAMEDATA entry {entry}) isn't a valid playbook in GAMEDATA.dat.",
                             own >= 0 && id != own ? new LinkFix(hc.Record, side, own) : null));
                 }
-                if (own >= 0 && id != own && id >= GenericPlaybookStart)
-                    issues.Add(new($"coach-generic-playbook:{team.TeamId}:{side}", "info", "coach-generic-playbook", team.TeamId,
-                        $"{team.Abbrev} head coach {hc.Name} uses the generic {side} playbook \"{Name(offense, id)}\" (often intended).",
-                        new LinkFix(hc.Record, side, own)));
-                else if (own >= 0 && id != own)
+                if (id == own || catalog == null) continue;
+                var mine = catalog.Where(c => c.IsOffense == offense && LabelNamesCoach(c.Name, hc.Name)).Select(c => c.Bgid).ToList();
+                if (mine.Contains(id)) continue;                                   // his own playbook, whichever team it's labelled with
+                if (mine.Count > 0)
+                {
+                    int target = mine.Contains(own) ? own : mine.Min();
                     issues.Add(new($"coach-other-team:{team.TeamId}:{side}", "warning", "coach-other-team", team.TeamId,
-                        $"{team.Abbrev} head coach {hc.Name} uses the {side} playbook \"{Name(offense, id)}\" instead of the team's own \"{Name(offense, own)}\".",
-                        new LinkFix(hc.Record, side, own)));
+                        $"{team.Abbrev} head coach {hc.Name} uses the {side} playbook \"{Name(offense, id)}\" although \"{Name(offense, target)}\" carries his name.",
+                        new LinkFix(hc.Record, side, target)));
+                }
+                else if (id >= GenericPlaybookStart)
+                    issues.Add(new($"coach-generic-playbook:{team.TeamId}:{side}", "info", "coach-generic-playbook", team.TeamId,
+                        $"{team.Abbrev} head coach {hc.Name} uses the generic {side} playbook \"{Name(offense, id)}\" (often intended).", null));
+                else
+                    issues.Add(new($"coach-borrowed-playbook:{team.TeamId}:{side}", "info", "coach-borrowed-playbook", team.TeamId,
+                        $"{team.Abbrev} head coach {hc.Name} uses the {side} playbook \"{Name(offense, id)}\"; no playbook carries his name, so this looks deliberate.", null));
             }
         }
         return issues;
