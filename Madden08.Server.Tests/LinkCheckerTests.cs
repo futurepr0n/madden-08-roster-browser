@@ -65,4 +65,13 @@ public class LinkCheckerTests
     [TestMethod]
     public void NoHeadCoach_Warn() =>
         Assert.IsTrue(LinkChecker.Check(Teams, [new(2, 19, "Y", 18, 18)], Catalog, Valid).Any(x => x.Kind == "no-head-coach" && x.TeamId == 1));
+
+    [TestMethod]
+    public void TeamFieldsPointElsewhere_WarnWithTeamFix()
+    {
+        var teams = new List<TeamLink> { new(19, "DET", 18, 18, 11, 18) };
+        var i = LinkChecker.Check(teams, [new(2, 19, "Dan Campbell", 18, 18)], Catalog, Valid).Single();
+        Assert.AreEqual("team-fields-other:19:offense", i.Id);
+        Assert.AreEqual(new LinkFix(19, "offense", 18, "team"), i.Fix);
+    }
 }

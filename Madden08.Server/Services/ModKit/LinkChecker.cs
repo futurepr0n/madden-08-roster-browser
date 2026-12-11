@@ -5,11 +5,15 @@ namespace Madden08.Server.Services.ModKit;
 /// <summary>A team's head coach (COCH row with COPS 0): offense playbook = CPID, defense = CDID.</summary>
 public record HeadCoach(int Record, int TeamId, string Name, int OffenseId, int DefenseId);
 
-/// <summary>A team and its own playbook ids (TEAM.TOPB / TEAM.TDPB).</summary>
-public record TeamLink(int TeamId, string Abbrev, int OwnOffenseId, int OwnDefenseId);
+/// <summary>
+/// A team, its own playbook ids (the playbook labelled with the team: PLAB BGID = TGID - 1 on PC data, all 32 teams)
+/// and the team's fallback fields TEAM.TOPB / TEAM.TDPB (-1 if unknown). Rosters such as JINX rewrite the fields,
+/// so they aren't a reliable "own" reference.
+/// </summary>
+public record TeamLink(int TeamId, string Abbrev, int OwnOffenseId, int OwnDefenseId, int FieldOffenseId = -1, int FieldDefenseId = -1);
 
-/// <summary>Set a coach's offense or defense playbook id.</summary>
-public record LinkFix(int CoachRecord, string Side, int Value);
+/// <summary>Set a playbook id: on a coach (Target "coach", Record = COCH row) or a team (Target "team", Record = TGID).</summary>
+public record LinkFix(int CoachRecord, string Side, int Value, string Target = "coach");
 
 public record LinkIssue(string Id, string Severity, string Kind, int TeamId, string Message, LinkFix? Fix);
 
@@ -32,6 +36,12 @@ public static class LinkChecker
 
         foreach (var team in teams)
         {
+            foreach (var (side, field, own) in new[] { ("offense", team.FieldOffenseId, team.OwnOffenseId), ("defense", team.FieldDefenseId, team.OwnDefenseId) })
+                if (field >= 0 && own >= 0 && field != own)
+                    issues.Add(new($"team-fields-other:{team.TeamId}:{side}", "warning", "team-fields-other", team.TeamId,
+                        $"{team.Abbrev}'s own {side} playbook setting points at \"{Name(side == "offense", field)}\" instead of \"{Name(side == "offense", own)}\" (used when the team has no head coach).",
+                        new LinkFix(team.TeamId, side, own, "team")));
+
             var hcs = coaches.Where(c => c.TeamId == team.TeamId).ToList();
             if (hcs.Count == 0)
             {
