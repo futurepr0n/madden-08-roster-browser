@@ -119,4 +119,39 @@ public class ModInstallerTests
         Assert.AreEqual(WorkspaceBaseline.Sha256(Path.Combine(target, "GAMEDATA.dat")), g.GetProperty("newSha256").GetString());
         Assert.IsFalse(string.IsNullOrEmpty(g.GetProperty("oldSha256").GetString()));
     }
+
+    [TestMethod]
+    public void UndoLast_FileChangedSinceInstall_RefusesUnlessForced()
+    {
+        Install(Set("GAMEDATA.dat"));
+        File.WriteAllText(Path.Combine(target, "GAMEDATA.dat"), "SOMEONE ELSE");
+        var r = ModInstaller.UndoLast(target, () => false);
+        Assert.IsFalse(r.Success);
+        StringAssert.Contains(r.Error, "GAMEDATA.dat");
+        Assert.AreEqual("SOMEONE ELSE", T("GAMEDATA.dat"), "nothing overwritten");
+        var f = ModInstaller.UndoLast(target, () => false, force: true);
+        Assert.IsTrue(f.Success, f.Error);
+        Assert.AreEqual("G0", T("GAMEDATA.dat"));
+    }
+
+    [TestMethod]
+    public void RestoreOriginals_BacksUpCurrentFilesFirst()
+    {
+        Install(Set("GAMEDATA.dat"));
+        var r = ModInstaller.RestoreOriginals(target, () => false);
+        Assert.IsTrue(r.Success, r.Error);
+        var backups = Directory.GetFiles(Path.Combine(target, ModInstaller.RestoreBackupsDir), "GAMEDATA.dat", SearchOption.AllDirectories);
+        Assert.AreEqual(1, backups.Length);
+        Assert.AreEqual("G1", File.ReadAllText(backups[0]));
+    }
+
+    [TestMethod]
+    public void UndoLast_MissingInstallRecord_ReportsError()
+    {
+        var r = Install(Set("GAMEDATA.dat"));
+        File.Delete(Path.Combine(r.InstallDir!, "install.json"));
+        var u = ModInstaller.UndoLast(target, () => false);
+        Assert.IsFalse(u.Success);
+        StringAssert.Contains(u.Error, "record");
+    }
 }

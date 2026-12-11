@@ -18,6 +18,8 @@ public static class ModInstaller
 {
     public const string OriginalsDir = "_modkit_originals";
     public const string InstallsDir = "_modkit_installs";
+    /// <summary>Copies of what Restore/forced Undo replaced, so even those steps are reversible by hand.</summary>
+    public const string RestoreBackupsDir = "_modkit_restore_backups";
     const string GameRunningError = "Madden is running; close the game first.";
 
     record Item(string Source, string RelPath);
@@ -64,31 +66,65 @@ public static class ModInstaller
                 installed.Add(it.RelPath);
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
         {
-            WriteLog(installDir, new InstallLog(workspaceId, DateTime.Now, log));
             return new InstallReport(false, $"Install stopped: {ex.Message}. Files installed so far can be undone.", installed, notInstalled, installDir, set.Warnings);
         }
-        WriteLog(installDir, new InstallLog(workspaceId, DateTime.Now, log));
+        finally
+        {
+            WriteLog(installDir, new InstallLog(workspaceId, DateTime.Now, log));   // always, so Undo can see a partial install
+        }
         return new InstallReport(true, null, installed, notInstalled, installDir, set.Warnings);
     }
 
     /// <summary>Puts back the files the most recent install replaced, then removes that install's record.</summary>
-    public static InstallReport UndoLast(string targetDir, Func<bool> gameRunning)
+    /// <param name="force">Undo even when a file was changed after the install (the current file is backed up first).</param>
+    public static InstallReport UndoLast(string targetDir, Func<bool> gameRunning, bool force = false)
     {
         if (gameRunning()) return InstallReport.Fail(GameRunningError);
         var root = Path.Combine(targetDir, InstallsDir);
         var last = Directory.Exists(root) ? Directory.GetDirectories(root).OrderBy(d => d, StringComparer.Ordinal).LastOrDefault() : null;
         if (last == null) return InstallReport.Fail("There is no install to undo.");
-        var log = JsonSerializer.Deserialize<InstallLog>(File.ReadAllText(Path.Combine(last, "install.json")))!;
+        InstallLog? log;
+        try { log = JsonSerializer.Deserialize<InstallLog>(File.ReadAllText(Path.Combine(last, "install.json"))); }
+        catch (Exception ex) when (ex is IOException or JsonException) { log = null; }
+        if (log == null)
+            return InstallReport.Fail($"The install record in {last} is missing or unreadable; undo it by hand from the files in that folder, or delete the folder to undo an earlier install.");
+
+        var changedSince = log.files
+            .Where(f => File.Exists(Path.Combine(targetDir, f.name)) &&
+                        !WorkspaceBaseline.Sha256(Path.Combine(targetDir, f.name)).Equals(f.newSha256, StringComparison.OrdinalIgnoreCase))
+            .Select(f => f.name).ToList();
+        if (changedSince.Count > 0 && !force)
+            return InstallReport.Fail($"These files changed after the install (by the game, another tool or you): {string.Join(", ", changedSince)}. Undo would overwrite those changes; choose Force to undo anyway (they'll be backed up).");
+
         var restored = new List<string>();
-        foreach (var f in log.files)
+        try
         {
-            ReplaceAtomically(Path.Combine(last, f.name), Path.Combine(targetDir, f.name));
-            restored.Add(f.name);
+            if (changedSince.Count > 0) BackupCurrent(targetDir, changedSince, "undo");
+            foreach (var f in log.files)
+            {
+                ReplaceAtomically(Path.Combine(last, f.name), Path.Combine(targetDir, f.name));
+                restored.Add(f.name);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return new InstallReport(false, $"Undo stopped after {restored.Count} file(s): {ex.Message}", restored, [], last, []);
         }
         Directory.Delete(last, true);
         return new InstallReport(true, null, restored, [], last, []);
+    }
+
+    static string BackupCurrent(string targetDir, IEnumerable<string> relPaths, string why)
+    {
+        var dir = UniqueDir(Path.Combine(targetDir, RestoreBackupsDir, $"{DateTime.Now:yyyyMMdd_HHmmss}_{why}"));
+        foreach (var rel in relPaths)
+        {
+            var cur = Path.Combine(targetDir, rel);
+            if (File.Exists(cur)) CopyMakingDirs(cur, Path.Combine(dir, rel));
+        }
+        return dir;
     }
 
     /// <summary>Puts back every file as it was before the first install by this tool. Keeps the originals.</summary>
@@ -97,8 +133,10 @@ public static class ModInstaller
         if (gameRunning()) return InstallReport.Fail(GameRunningError);
         var root = Path.Combine(targetDir, OriginalsDir);
         if (!Directory.Exists(root)) return InstallReport.Fail("Nothing has been installed by this tool here.");
+        var originals = Directory.GetFiles(root, "*", SearchOption.AllDirectories);
+        BackupCurrent(targetDir, originals.Select(f => Path.GetRelativePath(root, f)), "restore");
         var restored = new List<string>();
-        foreach (var f in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+        foreach (var f in originals)
         {
             var rel = Path.GetRelativePath(root, f);
             ReplaceAtomically(f, Path.Combine(targetDir, rel));

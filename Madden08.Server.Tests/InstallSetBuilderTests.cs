@@ -71,4 +71,23 @@ public class InstallSetBuilderTests
         using var check = MaddenAPI.Open(e5);
         Assert.AreEqual(newValue, check.GetFieldValue("COCH", "CDID", idx));
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void Plan_ReportsPendingRosterWithoutWriting()
+    {
+        var dbt = Environment.GetEnvironmentVariable("MADDEN_DBT");
+        if (string.IsNullOrEmpty(dbt) || !File.Exists(dbt)) { Assert.Inconclusive("MADDEN_DBT not set"); return; }
+        var d = Dir();
+        File.Copy(dbt, Path.Combine(d, "DB_TEMPLATES.dat"));
+        var m = new WorkspaceManifest { SourceHashes = WorkspaceBaseline.HashFolder(d) };
+        Directory.CreateDirectory(Path.Combine(d, "_extracted"));
+        var ros = WorkspaceBaseline.ExtractedRosterPath(d);
+        var bytes = TerfReader.ReadEntry(Path.Combine(d, "DB_TEMPLATES.dat"), 5).Data;
+        bytes[^1] ^= 0xFF; File.WriteAllBytes(ros, bytes);
+        var before = WorkspaceBaseline.Sha256(Path.Combine(d, "DB_TEMPLATES.dat"));
+        var plan = InstallSetBuilder.Plan(d, m);
+        CollectionAssert.Contains(plan.Files, "DB_TEMPLATES.dat");
+        Assert.AreEqual(ros, plan.RosterSource);
+        Assert.AreEqual(before, WorkspaceBaseline.Sha256(Path.Combine(d, "DB_TEMPLATES.dat")), "plan must not write");
+    }
 }

@@ -20,13 +20,15 @@ public class ModKitController : ControllerBase
 
     public static string DefaultTargetDir => Path.GetDirectoryName(PlaybookService.DefaultGameDataTarget)!;
 
+    static readonly object OpLock = new();   // one install/undo/restore at a time (they rewrite the same files)
+
+    /// <summary>Active workspace and its manifest. Reads only; the baseline is computed in memory if missing.</summary>
     (string dir, WorkspaceManifest m)? Active()
     {
         if (!_workspaces.HasActiveWorkspace) return null;
-        if (_roster.IsOpen) _roster.Save();   // the extracted roster on disk must be current
         var dir = _workspaces.WorkspaceDirectory!;
         var m = WorkspaceService.ReadManifest(dir);
-        WorkspaceService.EnsureBaseline(dir, m);
+        if (m.SourceHashes.Count == 0) { m.SourceHashes = WorkspaceBaseline.HashFolder(dir); m.BaselineComputedLate = true; }
         return (dir, m);
     }
 
@@ -35,7 +37,7 @@ public class ModKitController : ControllerBase
     {
         if (Active() is not var (dir, m)) return BadRequest(new { error = "No active workspace" });
         var target = string.IsNullOrWhiteSpace(targetDir) ? DefaultTargetDir : targetDir;
-        var set = InstallSetBuilder.Build(dir, m);
+        var set = InstallSetBuilder.Plan(dir, m);
         var rostersDir = Path.Combine(target, "Rosters");
         return Ok(new
         {
@@ -47,7 +49,7 @@ public class ModKitController : ControllerBase
             rosterCandidates = Directory.Exists(rostersDir) ? Directory.GetFiles(rostersDir, "*.ros").Select(Path.GetFileName).OrderBy(n => n).ToList() : [],
             rosterTargets = m.RosterTargets,
             targetMismatch = Directory.Exists(target) ? ModInstaller.TargetMismatch(target, m) : [],
-            warnings = set.Warnings,
+            warnings = _roster.IsDirty ? [.. set.Warnings, "The open roster has unsaved edits; they will be saved when you install."] : set.Warnings,
             hasOriginals = Directory.Exists(Path.Combine(target, ModInstaller.OriginalsDir)),
             installCount = Directory.Exists(Path.Combine(target, ModInstaller.InstallsDir))
                 ? Directory.GetDirectories(Path.Combine(target, ModInstaller.InstallsDir)).Length : 0
@@ -73,25 +75,41 @@ public class ModKitController : ControllerBase
     [HttpPost("install")]
     public IActionResult Install([FromBody] TargetRequest? req = null)
     {
-        if (Active() is not var (dir, m)) return BadRequest(new { error = "No active workspace" });
+        if (!_workspaces.HasActiveWorkspace) return BadRequest(new { error = "No active workspace" });
         var target = string.IsNullOrWhiteSpace(req?.TargetDir) ? DefaultTargetDir : req!.TargetDir!;
-        var set = InstallSetBuilder.Build(dir, m);
-        var rosters = m.RosterTargets.Select(n => Path.Combine(target, "Rosters", n)).ToList();
-        var r = ModInstaller.Install(dir, set, target, rosters, PlaybookService.IsGameRunning, m.Id);
-        return r.Success ? Ok(r) : BadRequest(new { error = r.Error, report = r });
+        lock (OpLock)
+        {
+            if (PlaybookService.IsGameRunning()) return BadRequest(new { error = "Madden is running; close the game first." });
+            _roster.SaveIfDirty();                                   // install what the user sees, nothing more
+            var dir = _workspaces.WorkspaceDirectory!;
+            var m = WorkspaceService.ReadManifest(dir);
+            WorkspaceService.EnsureBaseline(dir, m);
+            var set = InstallSetBuilder.Build(dir, m);
+            var rosters = m.RosterTargets.Select(n => Path.Combine(target, "Rosters", n)).ToList();
+            var r = ModInstaller.Install(dir, set, target, rosters, PlaybookService.IsGameRunning, m.Id);
+            return r.Success ? Ok(r) : BadRequest(new { error = r.Error, report = r });
+        }
     }
 
+    public record UndoRequest(string? TargetDir, bool Force = false);
+
     [HttpPost("undo")]
-    public IActionResult Undo([FromBody] TargetRequest? req = null)
+    public IActionResult Undo([FromBody] UndoRequest? req = null)
     {
-        var r = ModInstaller.UndoLast(string.IsNullOrWhiteSpace(req?.TargetDir) ? DefaultTargetDir : req!.TargetDir!, PlaybookService.IsGameRunning);
-        return r.Success ? Ok(r) : BadRequest(new { error = r.Error });
+        lock (OpLock)
+        {
+            var r = ModInstaller.UndoLast(string.IsNullOrWhiteSpace(req?.TargetDir) ? DefaultTargetDir : req!.TargetDir!, PlaybookService.IsGameRunning, req?.Force ?? false);
+            return r.Success ? Ok(r) : BadRequest(new { error = r.Error });
+        }
     }
 
     [HttpPost("restore")]
     public IActionResult Restore([FromBody] TargetRequest? req = null)
     {
-        var r = ModInstaller.RestoreOriginals(string.IsNullOrWhiteSpace(req?.TargetDir) ? DefaultTargetDir : req!.TargetDir!, PlaybookService.IsGameRunning);
-        return r.Success ? Ok(r) : BadRequest(new { error = r.Error });
+        lock (OpLock)
+        {
+            var r = ModInstaller.RestoreOriginals(string.IsNullOrWhiteSpace(req?.TargetDir) ? DefaultTargetDir : req!.TargetDir!, PlaybookService.IsGameRunning);
+            return r.Success ? Ok(r) : BadRequest(new { error = r.Error });
+        }
     }
 }

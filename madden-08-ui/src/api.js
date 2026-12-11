@@ -727,6 +727,6 @@ export const modkitApi = {
   preview: async (targetDir) => (await api.get('/modkit/preview', { params: targetDir ? { targetDir } : {} })).data,
   setRosterTargets: async (files) => (await api.post('/modkit/roster-targets', { files })).data,
   install: async (targetDir) => (await api.post('/modkit/install', { targetDir: targetDir || null })).data,
-  undo: async (targetDir) => (await api.post('/modkit/undo', { targetDir: targetDir || null })).data,
+  undo: async (targetDir, force = false) => (await api.post('/modkit/undo', { targetDir: targetDir || null, force })).data,
   restore: async (targetDir) => (await api.post('/modkit/restore', { targetDir: targetDir || null })).data,
 };

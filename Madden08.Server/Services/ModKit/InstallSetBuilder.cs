@@ -10,33 +10,42 @@ public record InstallSet(List<string> Files, string? RosterSource, List<string> 
 
 public static class InstallSetBuilder
 {
-    public static InstallSet Build(string workspaceDir, WorkspaceManifest m)
+    /// <summary>
+    /// What an install would write, without changing anything (for previews). Pending roster edits count
+    /// DB_TEMPLATES.dat as changed even before they're written back.
+    /// </summary>
+    public static InstallSet Plan(string workspaceDir, WorkspaceManifest m)
     {
         var warnings = new List<string>();
         if (m.BaselineComputedLate)
             warnings.Add("This workspace's baseline was recorded after it was created, so edits made before then aren't detected as changes.");
-
-        // Fold pending roster edits (extracted from DB_TEMPLATES entry 5) back into the workspace's DB_TEMPLATES.
         var extracted = WorkspaceBaseline.ExtractedRosterPath(workspaceDir);
-        if (WorkspaceBaseline.ExtractedRosterChanged(workspaceDir, m))
-        {
-            var dbt = Path.Combine(workspaceDir, "DB_TEMPLATES.dat");
-            TerfEntryWriter.ReplaceEntry(dbt, 5, File.ReadAllBytes(extracted), dbt);
-        }
-
         var files = WorkspaceBaseline.ChangedFiles(workspaceDir, m);
+        if (WorkspaceBaseline.ExtractedRosterChanged(workspaceDir, m) && !files.Contains("DB_TEMPLATES.dat", StringComparer.OrdinalIgnoreCase))
+            files = [.. files, "DB_TEMPLATES.dat"];
 
         string? rosterSource = null;
         if (files.Contains("DB_TEMPLATES.dat", StringComparer.OrdinalIgnoreCase) && File.Exists(extracted))
             rosterSource = extracted;
         else
         {
-            var ros = files.FirstOrDefault(f => f.EndsWith(".ros", StringComparison.OrdinalIgnoreCase));
-            if (ros != null) rosterSource = Path.Combine(workspaceDir, ros);
-            if (files.Count(f => f.EndsWith(".ros", StringComparison.OrdinalIgnoreCase)) > 1)
-                warnings.Add($"Several roster files changed; '{ros}' is the one written into the game's roster file(s).");
+            var rosters = files.Where(f => f.EndsWith(".ros", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (rosters.Count > 0) rosterSource = Path.Combine(workspaceDir, rosters[0]);
+            if (rosters.Count > 1)
+                warnings.Add($"Several roster files changed; '{rosters[0]}' is the one written into the game's roster file(s).");
         }
+        return new InstallSet(files.OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList(), rosterSource, warnings);
+    }
 
-        return new InstallSet(files, rosterSource, warnings);
+    /// <summary>Writes pending roster edits back into the workspace's DB_TEMPLATES, then returns the plan. Install only.</summary>
+    public static InstallSet Build(string workspaceDir, WorkspaceManifest m)
+    {
+        var extracted = WorkspaceBaseline.ExtractedRosterPath(workspaceDir);
+        if (WorkspaceBaseline.ExtractedRosterChanged(workspaceDir, m))
+        {
+            var dbt = Path.Combine(workspaceDir, "DB_TEMPLATES.dat");
+            TerfEntryWriter.ReplaceEntry(dbt, 5, File.ReadAllBytes(extracted), dbt);
+        }
+        return Plan(workspaceDir, m);
     }
 }

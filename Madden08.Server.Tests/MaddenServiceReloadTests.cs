@@ -29,4 +29,27 @@ public class MaddenServiceReloadTests
         }
         finally { svc.Dispose(); File.Delete(tmp); }
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void SaveIfDirty_UneditedRoster_FileUnchanged_EditedSaved()
+    {
+        if (!File.Exists(Legacy)) { Assert.Inconclusive("legacy roster not found"); return; }
+        var tmp = Path.Combine(Path.GetTempPath(), $"dirty_{Guid.NewGuid():N}.ros");
+        File.Copy(Legacy, tmp);
+        var before = File.ReadAllBytes(tmp);
+        var svc = new MaddenService();
+        try
+        {
+            svc.Open(tmp);
+            Assert.IsFalse(svc.IsDirty);
+            Assert.IsFalse(svc.SaveIfDirty());
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(tmp), "clean roster not rewritten");
+            var team = svc.Execute(a => a.Teams.First());
+            svc.UpdateTeam(team with { Name = "ZZ TEST" });
+            Assert.IsTrue(svc.IsDirty);
+            Assert.IsTrue(svc.SaveIfDirty());
+            Assert.IsFalse(svc.IsDirty);
+        }
+        finally { svc.Dispose(); File.Delete(tmp); }
+    }
 }

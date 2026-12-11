@@ -59,7 +59,9 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
                 <b>Roster files to update</b>
                 <div style={{ fontSize: '0.8rem', opacity: 0.8 }}>
                     The game uses the roster loaded in its roster menu. Tick the one(s) you play with.
-                    {preview.rosterSource ? ` Roster changes come from ${preview.rosterSource}.` : ' No roster changes in this workspace.'}
+                    {preview.rosterSource
+                        ? <> <b>Each ticked roster file will be replaced entirely</b> by this workspace's roster ({preview.rosterSource}); the current file is backed up and can be undone. Only tick rosters this workspace is based on, or edits made in them since will be lost.</>
+                        : ' No roster changes in this workspace.'}
                 </div>
                 {preview.rosterCandidates.map(n => (
                     <label key={n} style={{ display: 'block' }}>
@@ -81,11 +83,23 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
                     Install to Game
                 </button>
                 <button className="btn btn-secondary" disabled={busy || preview.installCount === 0}
-                    onClick={() => run(() => modkitApi.undo(), 'Undo the last install?')}>
+                    onClick={async () => {
+                        if (!window.confirm('Undo the last install?')) return;
+                        setBusy(true); setResult(null); setError(null);
+                        try { setResult(await modkitApi.undo()); }
+                        catch (e) {
+                            const msg = e.response?.data?.error || e.message;
+                            if (msg.includes('changed after the install') &&
+                                window.confirm(msg + '\n\nForce the undo? The changed files are backed up first.')) {
+                                try { setResult(await modkitApi.undo(undefined, true)); } catch (e2) { setError(e2.response?.data?.error || e2.message); }
+                            } else setError(msg);
+                        }
+                        finally { setBusy(false); await load(); }
+                    }}>
                     Undo Last Install ({preview.installCount})
                 </button>
                 <button className="btn btn-secondary" disabled={busy || !preview.hasOriginals}
-                    onClick={() => run(() => modkitApi.restore(), 'Restore every file to how it was before the first install by this tool?')}>
+                    onClick={() => run(() => modkitApi.restore(), 'Restore every file to how it was before the first install by this tool?\n\nThis also clears the undo history. The current files are backed up to _modkit_restore_backups first.')}>
                     Restore Originals
                 </button>
             </div>

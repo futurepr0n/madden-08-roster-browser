@@ -307,6 +307,7 @@ public class ExplorerController : ControllerBase
         {
             return NotFound(new { error = "No file currently loaded." });
         }
+        _maddenService.MarkDirty();   // raw table edit: make sure installs save it
 
         return ExecuteOnActive<IActionResult>(api =>
         {
@@ -362,6 +363,7 @@ public class ExplorerController : ControllerBase
         {
             return NotFound(new { error = "No file currently loaded." });
         }
+        _maddenService.MarkDirty();   // raw table edit: make sure installs save it
 
         return ExecuteOnActive<IActionResult>(api =>
         {
