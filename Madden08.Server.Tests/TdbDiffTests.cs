@@ -122,4 +122,17 @@ public class TdbDiffTests
         }
         finally { File.Delete(c); }
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void Diff_FileHeldOpenElsewhere_StaysUsable()
+    {
+        var a = Copy(); var b = Copy(); if (a == null || b == null) { Assert.Inconclusive("legacy roster not found"); return; }
+        try
+        {
+            var held = MaddenAPI.Open(b);                 // the editor has the workspace roster open
+            TdbDiff.Diff(a, b);
+            held.Close();                                 // must not fail: Diff may not close the editor's handle
+        }
+        finally { File.Delete(a); File.Delete(b); }
+    }
 }

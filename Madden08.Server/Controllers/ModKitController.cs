@@ -177,4 +177,107 @@ public class ModKitController : ControllerBase
             return r.Success ? Ok(r) : BadRequest(new { error = r.Error });
         }
     }
+
+    // ---------------- Packs (Phase 3) ----------------
+    public record ExportRequest(string Name, string? Author, string? Version, string? Description, bool WholeFiles);
+
+    [HttpPost("pack/export")]
+    public IActionResult ExportPack([FromBody] ExportRequest req)
+    {
+        if (!_workspaces.HasActiveWorkspace) return BadRequest(new { error = "No active workspace" });
+        if (string.IsNullOrWhiteSpace(req.Name)) return BadRequest(new { error = "Give the pack a name." });
+        lock (OpLock)
+        {
+            _roster.SaveIfDirty();
+            var dir = _workspaces.WorkspaceDirectory!;
+            var m = WorkspaceService.ReadManifest(dir);
+            WorkspaceService.EnsureBaseline(dir, m);
+            var packs = Path.Combine(AppContext.BaseDirectory, "playground", "packs");
+            Directory.CreateDirectory(packs);
+            var safe = string.Concat(req.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            var outPath = Path.Combine(packs, $"{safe}_{DateTime.Now:yyyyMMdd_HHmmss}.m08pack");
+            var r = PackExporter.Export(dir, m, new PackMeta(req.Name, req.Author ?? "", req.Version ?? "1.0", req.Description ?? ""), outPath, req.WholeFiles);
+            if (!r.Success) return BadRequest(new { error = r.Error });
+            Response.Headers["X-Pack-Summary"] = $"{r.RosterChanges} roster changes, {r.Entries} playbook entries, {r.Files} files";
+            if (r.Warnings.Count > 0) Response.Headers["X-Pack-Warnings"] = Uri.EscapeDataString(string.Join(" | ", r.Warnings));
+            return PhysicalFile(outPath, "application/octet-stream", Path.GetFileName(outPath));
+        }
+    }
+
+    static async Task<(ModPack? Pack, string? Error)> ReadUpload(IFormFile? file)
+    {
+        if (file == null || file.Length == 0) return (null, "Choose a .m08pack file.");
+        var tmp = Path.Combine(Path.GetTempPath(), $"upload_{Guid.NewGuid():N}.m08pack");
+        try
+        {
+            await using (var s = System.IO.File.Create(tmp)) await file.CopyToAsync(s);
+            return (ModPack.Read(tmp), null);
+        }
+        catch (InvalidDataException ex) { return (null, ex.Message); }
+        finally { System.IO.File.Delete(tmp); }
+    }
+
+    static object Summary(ModPack p) => new { p.Meta, rosterChanges = p.RosterChanges.Count, entries = p.GamedataEntries.Keys.Order(), files = p.Files.Keys };
+
+    /// <summary>Dry run against the active workspace: what would change, conflicts (indexed as in the pack), missing records.</summary>
+    [HttpPost("pack/preview")]
+    public async Task<IActionResult> PreviewPack(IFormFile? file)
+    {
+        if (!_workspaces.HasActiveWorkspace) return BadRequest(new { error = "No active workspace" });
+        var (p, err) = await ReadUpload(file);
+        if (p == null) return BadRequest(new { error = err });
+        lock (OpLock)
+        {
+            _roster.SaveIfDirty();
+            var r = PackApplier.ApplyToWorkspace(p, _workspaces.WorkspaceDirectory!, _ => false, dryRun: true);
+            return r.Success ? Ok(new { pack = Summary(p), report = r, conflictIndexes = r.Conflicts.Select(c => p.RosterChanges.IndexOf(c)) })
+                             : BadRequest(new { error = r.Error });
+        }
+    }
+
+    /// <summary>Applies the pack to the active workspace. overwrite = indexes (in the pack's change list) of conflicts to overwrite.</summary>
+    [HttpPost("pack/apply")]
+    public async Task<IActionResult> ApplyPack(IFormFile? file, [FromForm] string? overwrite)
+    {
+        if (!_workspaces.HasActiveWorkspace) return BadRequest(new { error = "No active workspace" });
+        var (p, err) = await ReadUpload(file);
+        if (p == null) return BadRequest(new { error = err });
+        var chosen = (overwrite ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).Select(i => p.RosterChanges[i]).ToHashSet();
+        lock (OpLock)
+        {
+            _roster.SaveIfDirty();
+            var reopen = _roster.IsOpen ? _roster.CurrentFile : null;
+            if (reopen != null) _roster.Close();                      // the roster file may be rewritten
+            try
+            {
+                var r = PackApplier.ApplyToWorkspace(p, _workspaces.WorkspaceDirectory!, chosen.Contains, dryRun: false);
+                return r.Success ? Ok(new { pack = Summary(p), report = r }) : BadRequest(new { error = r.Error });
+            }
+            finally { if (reopen != null) _roster.Open(reopen); }
+        }
+    }
+
+    static string SavedDir => Path.Combine(Path.GetDirectoryName(PlaybookService.DefaultGameDataTarget)!, "Saved");
+
+    [HttpGet("pack/franchises")]
+    public IActionResult Franchises() =>
+        Ok(Directory.Exists(SavedDir) ? Directory.GetFiles(SavedDir, "*.fra").Select(Path.GetFileName).Order() : Enumerable.Empty<string?>());
+
+    /// <summary>Optional: apply the pack's roster changes to existing franchise saves (each backed up first).</summary>
+    [HttpPost("pack/franchise")]
+    public async Task<IActionResult> ApplyToFranchises(IFormFile? file, [FromForm] string? names, [FromForm] string? overwriteAll)
+    {
+        var (p, err) = await ReadUpload(file);
+        if (p == null) return BadRequest(new { error = err });
+        if (PlaybookService.IsGameRunning()) return BadRequest(new { error = "Madden is running; close the game first." });
+        bool all = overwriteAll == "true";
+        var results = new Dictionary<string, PackApplyReport>();
+        lock (OpLock)
+            foreach (var n in (names ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (n != Path.GetFileName(n) || !n.EndsWith(".fra", StringComparison.OrdinalIgnoreCase)) { results[n] = new(false, "Not a franchise file name.", 0, 0, [], [], [], []); continue; }
+                results[n] = PackApplier.ApplyToRoster(p, Path.Combine(SavedDir, n), _ => all, dryRun: false);
+            }
+        return Ok(results);
+    }
 }

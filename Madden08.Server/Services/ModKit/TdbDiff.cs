@@ -35,7 +35,20 @@ public static class TdbDiff
 {
     static string V(object? o) => o?.ToString() ?? "";
 
+    /// <summary>
+    /// Compares temp copies: tdbaccess shares one handle per file, so opening a file the editor already has open
+    /// and closing it would close the editor's handle too.
+    /// </summary>
     public static DiffResult Diff(string baseTdb, string editedTdb)
+    {
+        var ta = Path.Combine(Path.GetTempPath(), $"diffa_{Guid.NewGuid():N}{Path.GetExtension(baseTdb)}");
+        var tb = Path.Combine(Path.GetTempPath(), $"diffb_{Guid.NewGuid():N}{Path.GetExtension(editedTdb)}");
+        File.Copy(baseTdb, ta); File.Copy(editedTdb, tb);
+        try { return DiffFiles(ta, tb); }
+        finally { File.Delete(ta); File.Delete(tb); }
+    }
+
+    static DiffResult DiffFiles(string baseTdb, string editedTdb)
     {
         lock (TdbGate.Lock)
         {
