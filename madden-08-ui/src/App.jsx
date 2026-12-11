@@ -24,6 +24,7 @@ import LogoExplorer from './components/LogoExplorer';
 import DebugEntries from './components/DebugEntries';
 import ImageEditor from './components/ImageEditor';
 import { WorkspacePicker } from './components/WorkspacePicker';
+import { WorkspaceInstallPanel } from './components/WorkspaceInstallPanel';
 import './index.css';
 
 function AppContent() {
@@ -94,8 +95,12 @@ function AppContent() {
     };
 
     const handleCloseFile = async () => {
+        // Save / Discard / Cancel with the browser's two-button dialogs
+        const save = window.confirm('Save your changes to this roster before closing?\n\nOK = Save    Cancel = more options');
+        if (!save && !window.confirm('Discard all unsaved changes and close?\n\nOK = Discard    Cancel = keep the file open')) return;
         try {
-            await fileApi.save();
+            if (save) await fileApi.save();
+            else await fileApi.reload();
             await fileApi.close();
             setCurrentFile(null);
             setSelectedPlayer(null);
@@ -546,6 +551,7 @@ function AppContent() {
                     } />
 
                     {/* Other pages */}
+                    <Route path="/install" element={<WorkspaceInstallPanel currentWorkspace={currentWorkspace} />} />
                     <Route path="/explorer" element={<TableExplorer currentFile={currentFile} currentPlaybookFile={currentPlaybookFile} onFileLoaded={handleFileOpened} />} />
                     <Route path="/logos" element={<LogoExplorer currentArtFile={currentArtFile} onArtFileLoaded={handleArtFileLoaded} currentWorkspace={currentWorkspace} />} />
                     <Route path="/analysis" element={

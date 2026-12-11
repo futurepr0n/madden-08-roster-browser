@@ -252,7 +252,7 @@ public class ImportController : ControllerBase
                                 if (fieldType == "tdbString")
                                 {
                                     var strValue = kvp.Value?.ToString() ?? "";
-                                    api.SetFieldValue(tableName, kvp.Key, recordIndex, strValue);
+                                    api.SetFieldValue(tableName, kvp.Key, recordIndex, strValue); _maddenService.MarkDirty();
                                 }
                                 else
                                 {
@@ -265,7 +265,7 @@ public class ImportController : ControllerBase
                                     else
                                         continue;
 
-                                    api.SetFieldValue(tableName, kvp.Key, recordIndex, intValue);
+                                    api.SetFieldValue(tableName, kvp.Key, recordIndex, intValue); _maddenService.MarkDirty();
                                 }
                             }
 

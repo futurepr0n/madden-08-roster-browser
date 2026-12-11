@@ -17,7 +17,8 @@ const navItems = [
     { path: '/explorer', label: 'Table Explorer' },
     { path: '/logos', label: 'Art Explorer' },
     { path: '/analysis', label: 'File Analysis' },
-    { path: '/debug-entries', label: 'Debug' }
+    { path: '/debug-entries', label: 'Debug' },
+    { path: '/install', label: 'Install to Game' }
 ];
 
 export function Navigation({ currentFile, currentWorkspace }) {

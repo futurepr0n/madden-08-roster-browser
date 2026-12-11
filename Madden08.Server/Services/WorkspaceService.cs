@@ -159,8 +159,9 @@ public class WorkspaceService
             }
         }
 
-        // Update manifest with final file list
+        // Update manifest with final file list and the baseline
         manifest.CopiedFiles = copiedFiles;
+        manifest.SourceHashes = ModKit.WorkspaceBaseline.HashFolder(workspaceDir);
         var manifestPath = Path.Combine(workspaceDir, "workspace.json");
         File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
 
@@ -183,6 +184,25 @@ public class WorkspaceService
     }
 
     /// <summary>
+    /// Gives workspaces created before baselines existed one now (flagged as late), and saves the manifest.
+    /// </summary>
+    internal static void EnsureBaseline(string workspaceDir, WorkspaceManifest manifest)
+    {
+        if (manifest.SourceHashes.Count > 0) return;
+        manifest.SourceHashes = ModKit.WorkspaceBaseline.HashFolder(workspaceDir);
+        manifest.BaselineComputedLate = true;
+        WriteManifest(workspaceDir, manifest);
+    }
+
+    internal static WorkspaceManifest ReadManifest(string workspaceDir) =>
+        JsonSerializer.Deserialize<WorkspaceManifest>(File.ReadAllText(Path.Combine(workspaceDir, "workspace.json")))
+            ?? throw new InvalidOperationException("Invalid workspace manifest");
+
+    internal static void WriteManifest(string workspaceDir, WorkspaceManifest manifest) =>
+        File.WriteAllText(Path.Combine(workspaceDir, "workspace.json"),
+            JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+
+    /// <summary>
     /// Activates a workspace. Does NOT auto-load any files.
     /// </summary>
     public WorkspaceInfo ActivateWorkspace(string workspaceId)
@@ -196,6 +216,7 @@ public class WorkspaceService
         var json = File.ReadAllText(manifestPath);
         var manifest = JsonSerializer.Deserialize<WorkspaceManifest>(json)
             ?? throw new InvalidOperationException("Invalid workspace manifest");
+        EnsureBaseline(workspaceDir, manifest);
 
         // Set active workspace state (no file loading)
         ActiveWorkspaceId = workspaceId;
@@ -681,6 +702,12 @@ public class WorkspaceManifest
     public DateTime Created { get; set; }
     public List<string> CopiedFiles { get; set; } = [];
     public string Description { get; set; } = "";
+    /// <summary>SHA-256 of each source file at creation: the baseline for "what changed" and packs.</summary>
+    public Dictionary<string, string> SourceHashes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>True when the baseline was computed after creation (older workspace), so earlier edits are invisible.</summary>
+    public bool BaselineComputedLate { get; set; }
+    /// <summary>Roster files (in the game's Rosters folder) that installs also write roster changes into.</summary>
+    public List<string> RosterTargets { get; set; } = [];
 }
 
 public class CopyProgress

@@ -9,6 +9,8 @@
 >    format) and formations (per **set**, e.g. "Shotgun — 4WR"; off-field moves are refused).
 > 4. **Install to Game** writes `Documents\Madden NFL 08\GAMEDATA.dat` with a `.before_install_<time>` backup.
 > 5. In Madden, pick the playbook by name (e.g. Practice) and run the play.
+> 6. For a whole mod (rosters, coaches, art, playbooks) use the **Install to Game** page; tick the roster file you load
+>    in the game so coach/roster edits take effect (the game reads coaches from the loaded roster, not DB_TEMPLATES).
 
 
 This document describes the playbook route editor functionality in the Madden 08 Editor, including the session copy system for safe editing and the unified visual/coordinate editor.

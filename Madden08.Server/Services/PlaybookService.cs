@@ -481,7 +481,7 @@ public class PlaybookService
     public static string DefaultGameDataTarget =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Madden NFL 08", "GAMEDATA.dat");
 
-    static bool IsGameRunning() =>
+    internal static bool IsGameRunning() =>
         System.Diagnostics.Process.GetProcessesByName("mainapp").Length > 0 ||
         System.Diagnostics.Process.GetProcessesByName("Madden08").Length > 0;
 

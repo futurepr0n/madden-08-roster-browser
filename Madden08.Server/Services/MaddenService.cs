@@ -16,6 +16,11 @@ public class MaddenService : IDisposable
     private MaddenAPI? _api;
     public MaddenAPI? Api => _api;
     public bool IsOpen => _api != null;
+    private volatile bool _dirty;
+    /// <summary>True when the open roster has edits that haven't been saved.</summary>
+    public bool IsDirty => _dirty;
+    /// <summary>For callers that write through the raw API (Table Explorer, CSV import).</summary>
+    public void MarkDirty() { if (_api != null) _dirty = true; }
     public string? CurrentFile { get; private set; }
     public FileType FileType => IsOpen ? DetectFileType(CurrentFile ?? "") : FileType.Unknown;
     
@@ -46,6 +51,7 @@ public class MaddenService : IDisposable
             if (_api != null) CloseInternal();
             _api = MaddenAPI.Open(path);
             CurrentFile = path;
+            _dirty = false;
         }
         finally { _lock.Release(); }
     }
@@ -56,6 +62,7 @@ public class MaddenService : IDisposable
         try
         {
             if (_api == null) throw new InvalidOperationException("No file open");
+            _dirty = true;
             _api.Update(player);
         }
         finally { _lock.Release(); }
@@ -67,6 +74,7 @@ public class MaddenService : IDisposable
         try
         {
             if (_api == null) throw new InvalidOperationException("No file open");
+            _dirty = true;
             _api.Update(team);
         }
         finally { _lock.Release(); }
@@ -78,6 +86,7 @@ public class MaddenService : IDisposable
         try
         {
             if (_api == null) throw new InvalidOperationException("No file open");
+            _dirty = true;
             _api.Update(stadium);
         }
         finally { _lock.Release(); }
@@ -89,6 +98,7 @@ public class MaddenService : IDisposable
         try
         {
             if (_api == null) throw new InvalidOperationException("No file open");
+            _dirty = true;
             _api.Update(city);
         }
         finally { _lock.Release(); }
@@ -100,6 +110,7 @@ public class MaddenService : IDisposable
         try
         {
             if (_api == null) throw new InvalidOperationException("No file open");
+            _dirty = true;
             _api.Update(coach);
         }
         finally { _lock.Release(); }
@@ -111,6 +122,7 @@ public class MaddenService : IDisposable
         try
         {
             if (_api == null) throw new InvalidOperationException("No file open");
+            _dirty = true;
             return _api.Update(pick);
         }
         finally { _lock.Release(); }
@@ -122,6 +134,7 @@ public class MaddenService : IDisposable
         try
         {
             if (_api == null) throw new InvalidOperationException("No file open");
+            _dirty = true;
             _api.Update(entry);
         }
         finally { _lock.Release(); }
@@ -133,6 +146,7 @@ public class MaddenService : IDisposable
         try
         {
             if (_api == null) throw new InvalidOperationException("No file open");
+            _dirty = true;
             _api.Update(entries);
         }
         finally { _lock.Release(); }
@@ -145,6 +159,7 @@ public class MaddenService : IDisposable
         {
             if (_api == null) throw new InvalidOperationException("No file open");
             _api.CompactAndSave();
+            _dirty = false;
         }
         finally { _lock.Release(); }
     }
@@ -156,11 +171,33 @@ public class MaddenService : IDisposable
         finally { _lock.Release(); }
     }
 
+    /// <summary>Saves only when there are unsaved edits (compacting rewrites the file even when nothing changed).</summary>
+    public bool SaveIfDirty()
+    {
+        if (!_dirty || _api == null) return false;
+        Save();
+        return true;
+    }
+
+    /// <summary>Discards unsaved edits: closes without saving and reopens the same file.</summary>
+    public void Reload()
+    {
+        _lock.Wait();
+        try
+        {
+            if (_api == null) throw new InvalidOperationException("No file open");
+            _api = _api.Reload();
+            _dirty = false;
+        }
+        finally { _lock.Release(); }
+    }
+
     private void CloseInternal()
     {
         _api?.Dispose();
         _api = null;
         CurrentFile = null;
+        _dirty = false;
     }
 
     private FileType DetectFileType(string path)
