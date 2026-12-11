@@ -214,20 +214,6 @@ public class ValidationService
     /// <summary>
     /// Detects the primary key field for common tables.
     /// </summary>
-    public static string? GetKeyFieldForTable(string tableName)
-    {
-        return tableName.ToUpperInvariant() switch
-        {
-            "PLAY" => "PGID",  // Player ID
-            "TEAM" => "TGID",  // Team ID
-            "CITY" => "CYID",  // City ID
-            "STAD" => "SGID",  // Stadium ID
-            "COCH" => "CGID",  // Coach ID
-            "DCHT" => null,    // Depth chart has composite key
-            "DRAF" => "DPID",  // Draft pick ID
-            "PLYL" => "PLYL",  // Play ID (playbook)
-            "ARTL" => "ARTL",  // Route art ID
-            _ => null
-        };
-    }
+    public static string? GetKeyFieldForTable(string tableName) =>
+        ModKit.TableKeys.For(tableName);   // verified against the schema (COCH's id is CCID, not CGID)
 }

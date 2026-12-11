@@ -732,3 +732,16 @@ export const modkitApi = {
   check: async () => (await api.get('/modkit/check')).data,
   fix: async (ids) => (await api.post('/modkit/check/fix', { ids })).data,
 };
+
+const packForm = (file, extra = {}) => { const f = new FormData(); f.append('file', file); Object.entries(extra).forEach(([k, v]) => f.append(k, v)); return f; };
+export const packApi = {
+  export: async (meta) => {
+    const r = await api.post('/modkit/pack/export', meta, { responseType: 'blob' });
+    const name = (r.headers['content-disposition'] || '').match(/filename="?([^";]+)/)?.[1] || 'pack.m08pack';
+    return { blob: r.data, name, summary: r.headers['x-pack-summary'], warnings: r.headers['x-pack-warnings'] ? decodeURIComponent(r.headers['x-pack-warnings']).split(' | ') : [] };
+  },
+  preview: async (file) => (await api.post('/modkit/pack/preview', packForm(file))).data,
+  apply: async (file, overwrite) => (await api.post('/modkit/pack/apply', packForm(file, { overwrite: overwrite.join(',') }))).data,
+  franchises: async () => (await api.get('/modkit/pack/franchises')).data,
+  applyFranchises: async (file, names, overwriteAll) => (await api.post('/modkit/pack/franchise', packForm(file, { names: names.join('|'), overwriteAll: String(!!overwriteAll) }))).data,
+};
