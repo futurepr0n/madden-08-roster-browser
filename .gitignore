@@ -1356,3 +1356,10 @@ Madden08.Server/uploads/*
 F I E L D A R T . d a t  
  U N I F O R M S . d a t  
  
+# Local game data and working copies (EA content, large) - never commit
+Madden08.Server/Possibly_bad_files/
+Madden08.Server/playground/
+Madden08.Server/samples/
+Madden08.Server/terf_extracts/
+Madden08.Server/Resources/
+Diagnostics/*.db
