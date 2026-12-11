@@ -48,6 +48,21 @@ public class FileController : ControllerBase
         }
     }
 
+    /// <summary>Discards unsaved roster edits (reopens the file as saved).</summary>
+    [HttpPost("reload")]
+    public IActionResult Reload()
+    {
+        try
+        {
+            _maddenService.Reload();
+            return Ok(new { Message = "Unsaved changes discarded" });
+        }
+        catch (Exception ex)
+        {
+            return BadRequest(new { Message = ex.Message });
+        }
+    }
+
     [HttpPost("close")]
     public IActionResult Close()
     {

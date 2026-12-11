@@ -14,6 +14,7 @@ export const fileApi = {
   open: (path) => api.post('/file/open', { path }),
   save: () => api.post('/file/save'),
   close: () => api.post('/file/close'),
+  reload: () => api.post('/file/reload'),
 };
 
 export const playersApi = {

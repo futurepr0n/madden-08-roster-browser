@@ -95,8 +95,12 @@ function AppContent() {
     };
 
     const handleCloseFile = async () => {
+        // Save / Discard / Cancel with the browser's two-button dialogs
+        const save = window.confirm('Save your changes to this roster before closing?\n\nOK = Save    Cancel = more options');
+        if (!save && !window.confirm('Discard all unsaved changes and close?\n\nOK = Discard    Cancel = keep the file open')) return;
         try {
-            await fileApi.save();
+            if (save) await fileApi.save();
+            else await fileApi.reload();
             await fileApi.close();
             setCurrentFile(null);
             setSelectedPlayer(null);

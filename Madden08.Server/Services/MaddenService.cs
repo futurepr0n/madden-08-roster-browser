@@ -156,6 +156,18 @@ public class MaddenService : IDisposable
         finally { _lock.Release(); }
     }
 
+    /// <summary>Discards unsaved edits: closes without saving and reopens the same file.</summary>
+    public void Reload()
+    {
+        _lock.Wait();
+        try
+        {
+            if (_api == null) throw new InvalidOperationException("No file open");
+            _api = _api.Reload();
+        }
+        finally { _lock.Release(); }
+    }
+
     private void CloseInternal()
     {
         _api?.Dispose();
