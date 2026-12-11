@@ -69,7 +69,7 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
                             <div key={kind} style={{ marginTop: '0.5rem' }}>
                                 <div style={{ fontWeight: 600, color: { error: '#ef4444', warning: '#eab308', info: '#60a5fa' }[items[0].severity] }}>
                                     {{ error: 'Error', warning: 'Warning', info: 'Info' }[items[0].severity]}: {kind} ({items.length})
-                                    {fixable.length > 1 && <button className="btn btn-secondary" style={{ marginLeft: '0.5rem', padding: '0.1rem 0.5rem', fontSize: '0.75rem' }} disabled={busy}
+                                    {fixable.length > 1 && items[0].severity !== 'info' && <button className="btn btn-secondary" style={{ marginLeft: '0.5rem', padding: '0.1rem 0.5rem', fontSize: '0.75rem' }} disabled={busy}
                                         onClick={() => window.confirm(`Apply ${fixable.length} fixes of this kind to the open roster?`) && applyFix(fixable)}>Fix all</button>}
                                 </div>
                                 <ul style={{ margin: '0.25rem 0', fontSize: '0.85rem' }}>

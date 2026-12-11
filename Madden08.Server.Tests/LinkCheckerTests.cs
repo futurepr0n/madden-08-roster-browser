@@ -20,22 +20,22 @@ public class LinkCheckerTests
         Assert.AreEqual(0, LinkChecker.Check(Teams, [new(1, 1, "Ben Johnson", 0, 0), new(2, 19, "Dan Campbell", 18, 18)], Catalog, Valid).Count);
 
     [TestMethod]
-    public void ChiDefenseOnTen_WhileOwnNamePlaybookExists_WarnsWithFix()
+    public void ChiDefenseOnTen_WhileOwnNamePlaybookExists_InfoWithFix()
     {
         var issues = LinkChecker.Check(Teams, [new(7, 1, "Ben Johnson", 0, 29), new(2, 19, "Dan Campbell", 18, 18)], Catalog, Valid);
         var i = issues.Single();
         Assert.AreEqual("coach-other-team:1:defense", i.Id);
-        Assert.AreEqual("warning", i.Severity);
+        Assert.AreEqual("info", i.Severity, "coaching-tree choices are respected (owner 2026-12-11)");
         StringAssert.Contains(i.Message, "TEN - B.Callahan");
         StringAssert.Contains(i.Message, "CHI - B.Johnson");
         Assert.AreEqual(new LinkFix(7, "defense", 0), i.Fix);
     }
 
     [TestMethod]
-    public void CampbellOnMia_WhileDetCampbellExists_WarnsWithFixToHisPlaybook()
+    public void CampbellOnMia_WhileDetCampbellExists_InfoWithFixToHisPlaybook()
     {
         var i = LinkChecker.Check(Teams, [new(7, 1, "Ben Johnson", 0, 0), new(2, 19, "Dan Campbell", 11, 18)], Catalog, Valid).Single();
-        Assert.AreEqual(("coach-other-team:19:offense", "warning"), (i.Id, i.Severity));
+        Assert.AreEqual(("coach-other-team:19:offense", "info"), (i.Id, i.Severity));
         Assert.AreEqual(new LinkFix(2, "offense", 18), i.Fix);
     }
 

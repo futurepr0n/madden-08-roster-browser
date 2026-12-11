@@ -114,8 +114,8 @@ public static class LinkChecker
                 if (mine.Count > 0)
                 {
                     int target = mine.Contains(own) ? own : mine.Min();
-                    issues.Add(new($"coach-other-team:{team.TeamId}:{side}", "warning", "coach-other-team", team.TeamId,
-                        $"{team.Abbrev} head coach {hc.Name} uses the {side} playbook \"{Name(offense, id)}\" although \"{Name(offense, target)}\" carries his name.",
+                    issues.Add(new($"coach-other-team:{team.TeamId}:{side}", "info", "coach-other-team", team.TeamId,
+                        $"{team.Abbrev} head coach {hc.Name} uses the {side} playbook \"{Name(offense, id)}\" although \"{Name(offense, target)}\" carries his name (often a deliberate coaching-tree choice).",
                         new LinkFix(hc.Record, side, target)));
                 }
                 else if (id >= GenericPlaybookStart)
