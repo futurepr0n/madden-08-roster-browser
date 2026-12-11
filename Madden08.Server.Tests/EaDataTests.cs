@@ -65,15 +65,16 @@ public class EaDataTests
     }
 
     [TestMethod, TestCategory("Data")]
-    public void UpdateFormation_ShiftsAllVariants()
+    public void UpdateFormation_ShiftsAllVariants_AndRecomputesFm()
     {
         var src = E40Path();
         if (src == null) { Assert.Inconclusive("MADDEN_E40 not set"); return; }
         var tmp = TempCopy(src);
         try
         {
-            int setpIndex, setpId, artx0, fmtx0;
+            int setpIndex, setpId, artx0, setl;
             Dictionary<int, float> before;
+            int sub0;
             using (var api = MaddenAPI.Open(tmp))
             {
                 var setp = api.GetTableRecords("SETP");
@@ -82,23 +83,26 @@ public class EaDataTests
                                  .GroupBy(t => t.Setp).ToDictionary(g => g.Key, g => g.Select(t => t.Index).ToList());
                 setpIndex = Enumerable.Range(0, setp.Count).First(i => groups.TryGetValue(I(setp[i], "SETP"), out var g) && g.Count >= 2);
                 setpId = I(setp[setpIndex], "SETP");
+                setl = I(setp[setpIndex], "SETL");
                 artx0 = I(setp[setpIndex], "artx");
-                fmtx0 = I(setp[setpIndex], "fmtx");
                 before = groups[setpId].ToDictionary(i => i, i => BitConverter.Int32BitsToSingle(I(setg[i], "x___")));
+                sub0 = groups[setpId].OrderBy(i => I(setg[i], "SGF_")).First();
 
-                int changed = Madden08.Server.Services.PlaybookService.ApplyFormationDelta(api, setpIndex, artx0 + 10, I(setp[setpIndex], "arty"));
+                Assert.IsTrue(Madden08.Server.Services.PlaybookService.IsOffensiveFormation(api, setl), "Bears offense entry should read as offense");
+                int changed = Madden08.Server.Services.PlaybookService.ApplyFormationDelta(api, setpIndex, artx0 + 10, I(setp[setpIndex], "arty"), offense: true);
                 Assert.AreEqual(before.Count, changed);
                 api.CompactAndSave();
             }
             using (var api = MaddenAPI.Open(tmp))
             {
                 Assert.AreEqual(artx0 + 10, api.GetFieldValue("SETP", "artx", setpIndex));
-                Assert.AreEqual(fmtx0 + 22, api.GetFieldValue("SETP", "fmtx", setpIndex));
                 foreach (var (i, x0) in before)
-                {
-                    float x1 = BitConverter.Int32BitsToSingle(api.GetFieldValue("SETG", "x___", i));
-                    Assert.AreEqual(x0 + 1.85f, x1, 1e-3, $"SETG row {i}");
-                }
+                    Assert.AreEqual(x0 + 10f / 5.625f, BitConverter.Int32BitsToSingle(api.GetFieldValue("SETG", "x___", i)), 1e-3, $"SETG row {i}");
+                float x = BitConverter.Int32BitsToSingle(api.GetFieldValue("SETG", "x___", sub0));
+                float y = BitConverter.Int32BitsToSingle(api.GetFieldValue("SETG", "y___", sub0));
+                var fm = Madden08.Server.Services.Playbook.FormationShift.FmFromYards(x, y, offense: true);
+                Assert.AreEqual(fm.fmtx, api.GetFieldValue("SETP", "fmtx", setpIndex));
+                Assert.AreEqual(fm.fmty, api.GetFieldValue("SETP", "fmty", setpIndex));
             }
         }
         finally { try { File.Delete(tmp); } catch { } }

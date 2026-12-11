@@ -1176,6 +1176,7 @@ public class PlaybookService
             File.WriteAllBytes(tempFile, entry.Data);
 
             int updatedCount = 0, setgCount = 0;
+            bool? offense = null;
             try
             {
                 using var api = MaddenAPI.Open(tempFile);
@@ -1210,7 +1211,8 @@ public class PlaybookService
                     var posUpdate = positions.FirstOrDefault(p => p.Slot == slot);
                     if (posUpdate != null)
                     {
-                        setgCount += ApplyFormationDelta(api, i, posUpdate.X, posUpdate.Y);
+                        offense ??= IsOffensiveFormation(api, setlId);
+                        setgCount += ApplyFormationDelta(api, i, posUpdate.X, posUpdate.Y, offense.Value);
                         updatedCount++;
                     }
                 }
@@ -1463,6 +1465,15 @@ public class PlaybookService
 
                     if (!artlIndexLookup.TryGetValue(artlId, out var artlRecordIndex))
                         continue;
+
+                    // ARTL value ranges (ay/av/at are signed bytes in the game): reject before writing.
+                    var rangeError = Playbook.RouteStepBuilder.ArtlRangeError(Playbook.RouteStepBuilder.ToAbsolute(change.RoutePoints));
+                    if (rangeError != null)
+                    {
+                        routeErrors.Add($"Play {change.PlayId} slot {change.SlotIndex}: {rangeError}.");
+                        rejectedSlots.Add(new RouteSlotRef(change.PlayId, change.SlotIndex));
+                        continue;
+                    }
 
                     // Work out the PSAL steps first: a route the game can't hold is rejected
                     // before anything (ARTL or PSAL) is written for it.
@@ -1725,7 +1736,32 @@ public class PlaybookService
     /// the game's other position sets: SETP fmtx/fmty and every SETG variant row (on-field yards).
     /// Returns the number of SETG rows changed.
     /// </summary>
-    internal static int ApplyFormationDelta(MaddenAPI api, int setpIndex, int newArtX, int newArtY)
+    /// <summary>
+    /// True when a formation (SETL) is offensive: its players line up behind the ball, so the average SETG
+    /// y (yards, negative = backfield) is below zero. The game decides this from play context
+    /// (RouteEdit_IsOffensivePlay); the data is equivalent and available to the editor.
+    /// </summary>
+    internal static bool IsOffensiveFormation(MaddenAPI api, int setl)
+    {
+        var setpIds = new HashSet<int>();
+        var setp = api.GetTableRecords("SETP");
+        foreach (var r in setp)
+            if (Convert.ToInt32(r.GetValueOrDefault("SETL", -1)) == setl)
+                setpIds.Add(Convert.ToInt32(r.GetValueOrDefault("SETP", -1)));
+        double sum = 0; int n = 0;
+        try
+        {
+            foreach (var g in api.GetTableRecords("SETG"))
+                if (setpIds.Contains(Convert.ToInt32(g.GetValueOrDefault("SETP", -1))))
+                {
+                    sum += BitConverter.Int32BitsToSingle(Convert.ToInt32(g["y___"])); n++;
+                }
+        }
+        catch { }
+        return n == 0 || sum / n < 0;
+    }
+
+    internal static int ApplyFormationDelta(MaddenAPI api, int setpIndex, int newArtX, int newArtY, bool offense = true)
     {
         int dx = newArtX - api.GetFieldValue("SETP", "artx", setpIndex);
         int dy = newArtY - api.GetFieldValue("SETP", "arty", setpIndex);
@@ -1733,15 +1769,11 @@ public class PlaybookService
 
         api.SetFieldValue("SETP", "artx", setpIndex, newArtX);
         api.SetFieldValue("SETP", "arty", setpIndex, newArtY);
-        api.SetFieldValue("SETP", "fmtx", setpIndex,
-            Playbook.FormationShift.ShiftFmt(api.GetFieldValue("SETP", "fmtx", setpIndex), dx, Playbook.FormationShift.FmtPerArtX));
-        api.SetFieldValue("SETP", "fmty", setpIndex,
-            Playbook.FormationShift.ShiftFmt(api.GetFieldValue("SETP", "fmty", setpIndex), dy, Playbook.FormationShift.FmtPerArtY));
 
         int setpId = api.GetFieldValue("SETP", "SETP", setpIndex);
-        int changed = 0;
+        int changed = 0, sub0 = -1, sub0Sgf = int.MaxValue, sub0X = 0, sub0Y = 0;
         List<Dictionary<string, object>> setg;
-        try { setg = api.GetTableRecords("SETG"); } catch { return 0; }
+        try { setg = api.GetTableRecords("SETG"); } catch { setg = []; }
         for (int g = 0; g < setg.Count; g++)
         {
             if (Convert.ToInt32(setg[g].GetValueOrDefault("SETP", -1)) != setpId) continue;
@@ -1752,7 +1784,26 @@ public class PlaybookService
             api.SetFieldValue("SETG", "y___", g, y);
             api.SetFieldValue("SETG", "fx__", g, fx);
             api.SetFieldValue("SETG", "fy__", g, fy);
+            int sgf = Convert.ToInt32(setg[g].GetValueOrDefault("SGF_", int.MaxValue));
+            if (sub0 < 0 || sgf < sub0Sgf) { sub0 = g; sub0Sgf = sgf; sub0X = x; sub0Y = y; }
             changed++;
+        }
+
+        // fmtx/fmty: the game derives them from sub-formation 0 (lowest SGF_) with its own formulas.
+        if (sub0 >= 0)
+        {
+            var (fmtx, fmty) = Playbook.FormationShift.FmFromYards(
+                BitConverter.Int32BitsToSingle(sub0X), BitConverter.Int32BitsToSingle(sub0Y), offense);
+            api.SetFieldValue("SETP", "fmtx", setpIndex, fmtx);
+            api.SetFieldValue("SETP", "fmty", setpIndex, fmty);
+        }
+        else
+        {
+            // no SETG rows: fall back to scaling the drag
+            api.SetFieldValue("SETP", "fmtx", setpIndex,
+                Playbook.FormationShift.ShiftFmt(api.GetFieldValue("SETP", "fmtx", setpIndex), dx, Playbook.FormationShift.FmtPerArtX));
+            api.SetFieldValue("SETP", "fmty", setpIndex,
+                Playbook.FormationShift.ShiftFmt(api.GetFieldValue("SETP", "fmty", setpIndex), dy, Playbook.FormationShift.FmtPerArtY));
         }
         return changed;
     }
