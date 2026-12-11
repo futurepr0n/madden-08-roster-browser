@@ -135,4 +135,18 @@ public class TdbDiffTests
         }
         finally { File.Delete(a); File.Delete(b); }
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void Apply_ValueThatIsNotAnInteger_ReportedNotThrown()
+    {
+        var c = Copy(); if (c == null) { Assert.Inconclusive("legacy roster not found"); return; }
+        try
+        {
+            using var api = MaddenAPI.Open(c);
+            var old = api.GetTableRecords("TEAM").First(r => Convert.ToInt32(r["TGID"]) == 1)["TOPB"];
+            var r = TdbDiff.Apply(api, [new FieldChange("TEAM", new() { ["TGID"] = 1 }, "TOPB", old, "1.5")], _ => false);
+            Assert.AreEqual((0, 1), (r.Applied, r.Missing.Count));
+        }
+        finally { File.Delete(c); }
+    }
 }

@@ -128,4 +128,51 @@ public class PackApplierTests
         using var check = MaddenAPI.Open(fra);
         Assert.AreEqual(target, Coach19(check, "CDID"));
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void WholeGamedataPlusEntries_Rejected()
+    {
+        if (!File.Exists(Legacy)) { Assert.Inconclusive("legacy roster not found"); return; }
+        var ws = Ws("b", ("jinx.ros", Legacy));
+        var p = new ModPack { Files = new() { ["GAMEDATA.dat"] = [1] }, GamedataEntries = new() { [40] = [2] } };
+        var r = PackApplier.ApplyToWorkspace(p, ws, _ => false, false);
+        Assert.IsFalse(r.Success); StringAssert.Contains(r.Error, "GAMEDATA.dat");
+        Assert.IsFalse(File.Exists(Path.Combine(ws, "GAMEDATA.dat")));
+    }
+
+    [TestMethod, TestCategory("Data")]
+    public void WholeDbTemplatesPlusRosterChanges_Rejected()
+    {
+        if (!File.Exists(Legacy)) { Assert.Inconclusive("legacy roster not found"); return; }
+        var p = CoachPack(18); p.Files["DB_TEMPLATES.dat"] = [1];
+        var r = PackApplier.ApplyToWorkspace(p, Ws("b", ("jinx.ros", Legacy)), _ => false, false);
+        Assert.IsFalse(r.Success); StringAssert.Contains(r.Error, "DB_TEMPLATES.dat");
+    }
+
+    [TestMethod, TestCategory("Data")]
+    public void Apply_LeavesNoStagingFiles()
+    {
+        if (!File.Exists(Legacy) || !File.Exists(Pristine)) { Assert.Inconclusive("data not found"); return; }
+        var ws = Ws("b", ("jinx.ros", Legacy), ("GAMEDATA.dat", Pristine));
+        var p = CoachPack(18); p.Files["extra.txt"] = [65];
+        p.GamedataEntries[41] = Madden08.API.IO.TerfReader.Read(Path.Combine(ws, "GAMEDATA.dat"))[40].Data;
+        Assert.IsTrue(PackApplier.ApplyToWorkspace(p, ws, _ => false, false).Success);
+        Assert.AreEqual(0, Directory.GetFiles(ws, "*.packtmp").Length + Directory.GetFiles(ws, "*.writing").Length);
+        CollectionAssert.AreEqual(p.GamedataEntries[41], Madden08.API.IO.TerfReader.Read(Path.Combine(ws, "GAMEDATA.dat"))[41].Data);
+    }
+
+    [TestMethod, TestCategory("Data")]
+    public void RosterTarget_Ros_UsedEvenWhenWorkspaceHasDbTemplates()
+    {
+        var dbt = Environment.GetEnvironmentVariable("MADDEN_DBT");
+        if (!File.Exists(Legacy) || string.IsNullOrEmpty(dbt) || !File.Exists(dbt)) { Assert.Inconclusive("data not found"); return; }
+        var p = CoachPack(18); p.RosterTarget = "jinx.ros";
+        var ws = Ws("b", ("jinx.ros", Legacy), ("DB_TEMPLATES.dat", dbt));
+        var dbtHash = WorkspaceBaseline.Sha256(Path.Combine(ws, "DB_TEMPLATES.dat"));
+        var r = PackApplier.ApplyToWorkspace(p, ws, _ => false, false);
+        Assert.AreEqual(2, r.Applied, r.Error);
+        Assert.AreEqual(dbtHash, WorkspaceBaseline.Sha256(Path.Combine(ws, "DB_TEMPLATES.dat")), "DB_TEMPLATES untouched");
+        using var api = MaddenAPI.Open(Path.Combine(ws, "jinx.ros"));
+        Assert.AreEqual(18, Coach19(api, "CDID"));
+    }
 }

@@ -54,4 +54,25 @@ public class ModPackTests
         try { var e = Assert.ThrowsException<InvalidDataException>(() => ModPack.Read(f)); StringAssert.Contains(e.Message, "newer"); }
         finally { File.Delete(f); }
     }
+
+    [TestMethod]
+    public void Read_DamagedPackJson_ReadableError()
+    {
+        foreach (var json in new[] { "{\"format\":\"1\"}", "{\"format\":1,\"roster\":{\"changes\":[{\"field\":\"X\"}]}}", "{\"format\":1,\"files\":[\"a\",\"a\"]}" })
+        {
+            var f = Tmp(".m08pack");
+            using (var z = ZipFile.Open(f, ZipArchiveMode.Create))
+            using (var w = new StreamWriter(z.CreateEntry("pack.json").Open())) w.Write(json);
+            try { Assert.ThrowsException<InvalidDataException>(() => ModPack.Read(f), json); }
+            finally { File.Delete(f); }
+        }
+    }
+
+    [TestMethod]
+    public void RoundTrip_RosterTarget()
+    {
+        var f = Tmp(".m08pack");
+        try { ModPack.Write(new ModPack { RosterTarget = "jinx.ros" }, f); Assert.AreEqual("jinx.ros", ModPack.Read(f).RosterTarget); }
+        finally { File.Delete(f); }
+    }
 }

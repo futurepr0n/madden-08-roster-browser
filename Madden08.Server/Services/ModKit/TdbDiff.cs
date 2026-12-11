@@ -33,7 +33,12 @@ public record ApplyResult(int Applied, int AlreadyApplied, List<FieldChange> Con
 /// <summary>Record-level differences between two TDB files (rosters, franchises, playbooks) and applying them.</summary>
 public static class TdbDiff
 {
-    static string V(object? o) => o?.ToString() ?? "";
+    static string V(object? o) => o switch
+    {
+        null => "",
+        IFormattable f => f.ToString(null, System.Globalization.CultureInfo.InvariantCulture),
+        _ => o.ToString() ?? ""
+    };
 
     /// <summary>
     /// Compares temp copies: tdbaccess shares one handle per file, so opening a file the editor already has open
@@ -118,8 +123,12 @@ public static class TdbDiff
             if (current != V(c.Old) && !overwriteConflict(c)) { conflicts.Add(c); continue; }
 
             bool isString = schemas[c.Table].GetValueOrDefault(c.Field) == "tdbString";
-            bool ok = isString ? api.SetFieldValue(c.Table, c.Field, row, V(c.New))
-                               : api.SetFieldValue(c.Table, c.Field, row, Convert.ToInt32(V(c.New)));
+            bool ok;
+            if (isString) ok = api.SetFieldValue(c.Table, c.Field, row, V(c.New));
+            else if (long.TryParse(V(c.New), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var n)
+                     && n is >= int.MinValue and <= uint.MaxValue)
+                ok = api.SetFieldValue(c.Table, c.Field, row, unchecked((int)n));   // tdbUInt above int.MaxValue keeps its bits
+            else ok = false;                                                        // e.g. a decimal value: no setter, reported as missing
             if (ok) { applied++; rows[row][c.Field] = c.New!; }
             else missing.Add(c);
         }

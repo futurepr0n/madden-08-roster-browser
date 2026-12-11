@@ -17,13 +17,17 @@ public static class PackApplier
     {
         var tmp = Path.Combine(Path.GetTempPath(), $"papply_{Guid.NewGuid():N}{Path.GetExtension(rosterPath)}");
         File.Copy(rosterPath, tmp);
-        lock (TdbGate.Lock)
+        try
         {
-            using var api = MaddenAPI.Open(tmp);
-            var r = TdbDiff.Apply(api, changes, overwrite);
-            if (r.Applied > 0) api.CompactAndSave();
-            return (r, tmp);
+            lock (TdbGate.Lock)
+            {
+                using var api = MaddenAPI.Open(tmp);
+                var r = TdbDiff.Apply(api, changes, overwrite);
+                if (r.Applied > 0) api.CompactAndSave();
+                return (r, tmp);
+            }
         }
+        catch { File.Delete(tmp); throw; }
     }
 
     public static PackApplyReport ApplyToWorkspace(ModPack p, string workspaceDir, Func<FieldChange, bool> overwriteConflict, bool dryRun)
@@ -32,12 +36,16 @@ public static class PackApplier
         foreach (var f in p.Files.Keys)
             if (f != Path.GetFileName(f) || f.StartsWith('.') || f.Equals("workspace.json", StringComparison.OrdinalIgnoreCase))
                 return Fail($"The pack contains a file with an unsafe name: '{f}'.");
+        if (p.Files.ContainsKey("GAMEDATA.dat") && p.GamedataEntries.Count > 0)
+            return Fail("The pack contains both a whole GAMEDATA.dat and separate playbook entries; it's damaged or hand-made.");
+        if (p.Files.ContainsKey("DB_TEMPLATES.dat") && p.RosterChanges.Count > 0 && p.RosterTarget is null or "DB_TEMPLATES.dat")
+            return Fail("The pack contains both a whole DB_TEMPLATES.dat and roster changes for it; it's damaged or hand-made.");
         var gd = Path.Combine(workspaceDir, "GAMEDATA.dat");
         List<TerfReader.FileEntry>? gdEntries = null;
         if (p.GamedataEntries.Count > 0)
         {
-            if (!File.Exists(gd) && !p.Files.ContainsKey("GAMEDATA.dat")) return Fail("The pack changes playbooks but this workspace has no GAMEDATA.dat.");
-            gdEntries = TerfReader.Read(File.Exists(gd) ? gd : throw new InvalidOperationException());
+            if (!File.Exists(gd)) return Fail("The pack changes playbooks but this workspace has no GAMEDATA.dat.");
+            gdEntries = TerfReader.Read(gd);
             var bad = p.GamedataEntries.Keys.Where(i => i < 0 || i >= gdEntries.Count).ToList();
             if (bad.Count > 0) return Fail($"The pack replaces GAMEDATA entries this file doesn't have: {string.Join(", ", bad)} (it has {gdEntries.Count}).");
         }
@@ -46,7 +54,12 @@ public static class PackApplier
         string? rosterPath = null; bool viaDbt = false;
         if (p.RosterChanges.Count > 0)
         {
-            if (File.Exists(dbt)) viaDbt = true;
+            // The roster the changes came from (recorded at export); older packs: DB_TEMPLATES, else the first .ros.
+            var named = p.RosterTarget != null && p.RosterTarget == Path.GetFileName(p.RosterTarget)
+                        && p.RosterTarget.EndsWith(".ros", StringComparison.OrdinalIgnoreCase) && File.Exists(Path.Combine(workspaceDir, p.RosterTarget))
+                ? Path.Combine(workspaceDir, p.RosterTarget) : null;
+            if (named != null) rosterPath = named;
+            else if (File.Exists(dbt) && p.RosterTarget is null or "DB_TEMPLATES.dat") viaDbt = true;
             else rosterPath = Directory.GetFiles(workspaceDir, "*.ros").OrderBy(f => f, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
             if (!viaDbt && rosterPath == null) return Fail("The pack has roster changes but this workspace has no roster (DB_TEMPLATES.dat or a .ros file).");
         }
@@ -73,17 +86,31 @@ public static class PackApplier
 
             if (!dryRun)
             {
-                foreach (var f in files) File.WriteAllBytes(Path.Combine(workspaceDir, f), p.Files[f]);
-                foreach (var i in entries) TerfEntryWriter.ReplaceEntry(gd, i, p.GamedataEntries[i], gd);
-                if (tmp != null && rr.Applied > 0)
+                // Stage every output next to its target, then move them all into place: a failure while staging
+                // leaves the workspace untouched.
+                var staged = new List<(string Tmp, string Target)>();
+                string Stage(string target) { var t = target + ".packtmp"; staged.Add((t, target)); return t; }
+                try
                 {
-                    if (viaDbt)
+                    foreach (var f in files) File.WriteAllBytes(Stage(Path.Combine(workspaceDir, f)), p.Files[f]);
+                    if (entries.Count > 0)
                     {
-                        TerfEntryWriter.ReplaceEntry(dbt, 5, File.ReadAllBytes(tmp), dbt);
-                        if (File.Exists(extracted)) File.Copy(tmp, extracted, true);
+                        var gdTmp = Stage(gd);
+                        File.Copy(gd, gdTmp, true);
+                        foreach (var i in entries) TerfEntryWriter.ReplaceEntry(gdTmp, i, p.GamedataEntries[i], gdTmp);
                     }
-                    else File.Copy(tmp, rosterPath!, true);
+                    if (tmp != null && rr.Applied > 0)
+                    {
+                        if (viaDbt)
+                        {
+                            TerfEntryWriter.ReplaceEntry(dbt, 5, File.ReadAllBytes(tmp), Stage(dbt));
+                            if (File.Exists(extracted)) File.Copy(tmp, Stage(extracted), true);
+                        }
+                        else File.Copy(tmp, Stage(rosterPath!), true);
+                    }
                 }
+                catch { foreach (var (t, _) in staged) if (File.Exists(t)) File.Delete(t); throw; }
+                foreach (var (t, target) in staged) File.Move(t, target, true);
             }
             return new(true, null, rr.Applied, rr.AlreadyApplied, rr.Conflicts, rr.Missing,
                        entries.Select(i => $"GAMEDATA entry {i}").ToList(), files);
@@ -104,7 +131,7 @@ public static class PackApplier
         {
             if (!dryRun && rr.Applied > 0)
             {
-                File.Copy(rosterPath, $"{rosterPath}.before_pack_{DateTime.Now:yyyyMMdd_HHmmss}", false);
+                File.Copy(rosterPath, $"{rosterPath}.before_pack_{DateTime.Now:yyyyMMdd_HHmmss_fff}", false);
                 File.Copy(tmp, rosterPath, true);
             }
             return new(true, null, rr.Applied, rr.AlreadyApplied, rr.Conflicts, rr.Missing, [], []);

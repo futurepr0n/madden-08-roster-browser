@@ -242,19 +242,28 @@ public class ModKitController : ControllerBase
         if (!_workspaces.HasActiveWorkspace) return BadRequest(new { error = "No active workspace" });
         var (p, err) = await ReadUpload(file);
         if (p == null) return BadRequest(new { error = err });
-        var chosen = (overwrite ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).Select(i => p.RosterChanges[i]).ToHashSet();
+        var idx = (overwrite ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(x => int.TryParse(x, out var i) ? i : -1).ToList();
+        if (idx.Any(i => i < 0 || i >= p.RosterChanges.Count)) return BadRequest(new { error = "Invalid conflict selection." });
+        var chosen = idx.Select(i => p.RosterChanges[i]).ToHashSet();
         lock (OpLock)
         {
             _roster.SaveIfDirty();
             var reopen = _roster.IsOpen ? _roster.CurrentFile : null;
             if (reopen != null) _roster.Close();                      // the roster file may be rewritten
-            try
-            {
-                var r = PackApplier.ApplyToWorkspace(p, _workspaces.WorkspaceDirectory!, chosen.Contains, dryRun: false);
-                return r.Success ? Ok(new { pack = Summary(p), report = r }) : BadRequest(new { error = r.Error });
-            }
-            finally { if (reopen != null) _roster.Open(reopen); }
+            PackApplyReport r;
+            try { r = PackApplier.ApplyToWorkspace(p, _workspaces.WorkspaceDirectory!, chosen.Contains, dryRun: false); }
+            finally { reopenError = TryReopen(reopen); }
+            if (!r.Success) return BadRequest(new { error = r.Error });
+            return Ok(new { pack = Summary(p), report = r, warning = reopenError == null ? null : $"The pack was applied, but the roster couldn't be reopened: {reopenError}. Open it again from the workspace." });
         }
+    }
+
+    string? reopenError;
+    string? TryReopen(string? path)
+    {
+        if (path == null) return null;
+        try { _roster.Open(path); return null; } catch (Exception ex) { return ex.Message; }
     }
 
     static string SavedDir => Path.Combine(Path.GetDirectoryName(PlaybookService.DefaultGameDataTarget)!, "Saved");

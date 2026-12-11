@@ -104,4 +104,19 @@ public class PackExporterTests
         }
         finally { Directory.Delete(root, true); }
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void Export_RecordsRosterTarget()
+    {
+        if (!File.Exists(Legacy)) { Assert.Inconclusive("legacy roster not found"); return; }
+        var (_, ws, m, root) = Make(("jinx.ros", Legacy));
+        try
+        {
+            EditCoach(Path.Combine(ws, "jinx.ros"), 18);
+            var outp = Path.Combine(root, "p.m08pack");
+            Assert.IsTrue(PackExporter.Export(ws, m, Meta, outp, false).Success);
+            Assert.AreEqual("jinx.ros", ModPack.Read(outp).RosterTarget);
+        }
+        finally { Directory.Delete(root, true); }
+    }
 }

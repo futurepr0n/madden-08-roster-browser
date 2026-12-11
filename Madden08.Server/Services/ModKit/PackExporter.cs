@@ -23,8 +23,10 @@ public static class PackExporter
         {
             if (m.SourceHashes.TryGetValue(f, out var h)) pack.Base[f] = h;
             var path = Path.Combine(workspaceDir, f);
+            bool rosterFromDbt = set.RosterSource != null
+                && Path.GetFullPath(set.RosterSource) == Path.GetFullPath(WorkspaceBaseline.ExtractedRosterPath(workspaceDir));
             bool isRoster = set.RosterSource != null && (Path.GetFullPath(set.RosterSource) == Path.GetFullPath(path)
-                            || f.Equals("DB_TEMPLATES.dat", StringComparison.OrdinalIgnoreCase));
+                            || (rosterFromDbt && f.Equals("DB_TEMPLATES.dat", StringComparison.OrdinalIgnoreCase)));
             bool isGamedata = f.Equals("GAMEDATA.dat", StringComparison.OrdinalIgnoreCase);
             if (wholeFiles || (!isRoster && !isGamedata)) { pack.Files[f] = File.ReadAllBytes(path); continue; }
 
@@ -56,6 +58,7 @@ public static class PackExporter
             {
                 var d = TdbDiff.Diff(baseRos, editedRos);
                 pack.RosterChanges.AddRange(d.Changes);
+                pack.RosterTarget = f;
                 warnings.AddRange(d.Warnings);
             }
             finally { if (tmp != null) File.Delete(tmp); }

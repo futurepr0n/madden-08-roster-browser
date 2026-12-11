@@ -13,6 +13,8 @@ public class ModPack
     public PackMeta Meta { get; set; } = new("", "", "", "");
     public Dictionary<string, string> Base { get; set; } = [];
     public List<FieldChange> RosterChanges { get; set; } = [];
+    /// <summary>Which workspace roster the changes came from: "DB_TEMPLATES.dat" (entry 5) or a .ros file name.</summary>
+    public string? RosterTarget { get; set; }
     public Dictionary<int, byte[]> GamedataEntries { get; set; } = [];
     public Dictionary<string, byte[]> Files { get; set; } = [];
 
@@ -42,6 +44,7 @@ public class ModPack
                 ["field"] = c.Field, ["old"] = ToNode(c.Old), ["new"] = ToNode(c.New)
             }).ToArray()) },
             ["gamedataEntries"] = new JsonArray(p.GamedataEntries.Keys.Order().Select(k => (JsonNode?)k).ToArray()),
+            ["rosterTarget"] = p.RosterTarget,
             ["files"] = new JsonArray(p.Files.Keys.Order().Select(k => (JsonNode?)k).ToArray()),
         };
         var tmp = path + ".writing";
@@ -51,7 +54,11 @@ public class ModPack
             using (var w = new StreamWriter(z.CreateEntry("pack.json").Open()))
                 w.Write(json.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             foreach (var (i, b) in p.GamedataEntries) { using var s = z.CreateEntry($"entries/gamedata_{i:D3}.db").Open(); s.Write(b); }
-            foreach (var (n, b) in p.Files) { using var s = z.CreateEntry($"files/{Path.GetFileName(n)}").Open(); s.Write(b); }
+            foreach (var (n, b) in p.Files)
+            {
+                if (n != Path.GetFileName(n)) throw new ArgumentException($"Pack file names can't contain folders: '{n}'.");
+                using var s = z.CreateEntry($"files/{n}").Open(); s.Write(b);
+            }
         }
         File.Move(tmp, path, true);
     }
@@ -68,6 +75,15 @@ public class ModPack
             using (var r = new StreamReader(pj.Open()))
                 try { root = JsonNode.Parse(r.ReadToEnd()) ?? throw new InvalidDataException("pack.json is empty."); }
                 catch (JsonException ex) { throw new InvalidDataException("pack.json is damaged.", ex); }
+            try { return Parse(root, z); }
+            catch (Exception ex) when (ex is not InvalidDataException)
+            { throw new InvalidDataException($"pack.json is damaged: {ex.Message}", ex); }
+        }
+    }
+
+    static ModPack Parse(JsonNode root, ZipArchive z)
+    {
+        {
             int fmt = root["format"]?.GetValue<int>() ?? 0;
             if (fmt > Format) throw new InvalidDataException($"This pack was made by a newer version of the editor (format {fmt}); update the editor.");
             if (fmt < 1) throw new InvalidDataException("pack.json has no valid format number.");
@@ -85,6 +101,7 @@ public class ModPack
                     c["key"]!.AsObject().ToDictionary(kv => kv.Key, kv => FromNode(kv.Value)!),
                     c["field"]!.ToString(), FromNode(c["old"]), FromNode(c["new"]))).ToList() ?? [],
                 GamedataEntries = root["gamedataEntries"]?.AsArray().Select(n => n!.GetValue<int>()).ToDictionary(i => i, i => Bytes($"entries/gamedata_{i:D3}.db")) ?? [],
+                RosterTarget = root["rosterTarget"]?.ToString(),
                 Files = root["files"]?.AsArray().Select(n => n!.ToString()).ToDictionary(n => n, n => Bytes($"files/{n}")) ?? [],
             };
         }
