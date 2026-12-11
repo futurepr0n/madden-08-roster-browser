@@ -104,9 +104,13 @@ public class ModKitController : ControllerBase
             ? Path.Combine(dir, "GAMEDATA.dat") : PlaybookService.DefaultGameDataTarget;
         var catalog = PlaybookCatalog.LoadCached(dbt);
         ISet<int>? valid = null;
-        try { if (System.IO.File.Exists(gamedata)) valid = LinkInputs.ValidGameDataEntries(gamedata); } catch { }
+        string? entriesError = null;
+        if (!System.IO.File.Exists(gamedata)) entriesError = $"not found: {gamedata}";
+        else
+            try { valid = LinkInputs.ValidGameDataEntriesCached(gamedata); }
+            catch (Exception ex) { entriesError = ex.Message; }
         var (teams, coaches) = _roster.Execute(api => LinkInputs.FromRoster(api));
-        return LinkChecker.Check(teams, coaches, catalog, valid);
+        return LinkChecker.Check(teams, coaches, catalog, valid, entriesError);
     }
 
     /// <summary>Consistency check of teams, head coaches and playbooks in the open roster.</summary>
@@ -133,14 +137,17 @@ public class ModKitController : ControllerBase
                 _roster.Execute(api =>
                 {
                     var rows = api.GetTableRecords("TEAM");
-                    int row = Enumerable.Range(0, rows.Count).First(i => Convert.ToInt32(rows[i]["TGID"]) == f.CoachRecord);
-                    return api.SetFieldValue("TEAM", f.Side == "offense" ? "TOPB" : "TDPB", row, f.Value);
+                    // Raw write: the Team domain record doesn't map TOPB/TDPB, so a later team save can't overwrite it.
+                    int row = Enumerable.Range(0, rows.Count).FirstOrDefault(i => Convert.ToInt32(rows[i]["TGID"]) == f.CoachRecord, -1);
+                    return row >= 0 && api.SetFieldValue("TEAM", f.Side == "offense" ? "TOPB" : "TDPB", row, f.Value);
                 });
                 _roster.MarkDirty();
             }
             else
             {
-                var coach = _roster.Execute(api => api.Coaches.First(c => c.Record == f.CoachRecord));
+                // HeadCoach.Record and Coach.Record are both the COCH row index (neither filters deleted rows).
+                var coach = _roster.Execute(api => api.Coaches.FirstOrDefault(c => c.Record == f.CoachRecord));
+                if (coach == null) continue;
                 var strategy = f.Side == "offense"
                     ? coach.Strategy with { OffensePlaybook = (Madden08.API.Domain.Coach.OffensivePlaybook)f.Value }
                     : coach.Strategy with { DefensePlaybook = (Madden08.API.Domain.Coach.DefensivePlaybook)f.Value };

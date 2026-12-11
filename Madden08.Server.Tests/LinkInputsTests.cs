@@ -66,4 +66,19 @@ public class LinkInputsTests
         }
         finally { File.Delete(tmp); }
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void ValidGameDataEntries_PristineCopy_AllPlaybooksValid_AndCached()
+    {
+        const string pristine = @"E:\MaddenPC\EA SPORTS\Madden\data0\GAMEDATA-pristine-backup.dat";
+        if (!File.Exists(pristine)) { Assert.Inconclusive("pristine GAMEDATA not found"); return; }
+        var tmp = Path.Combine(Path.GetTempPath(), $"gdp_{Guid.NewGuid():N}.dat"); File.Copy(pristine, tmp);
+        try
+        {
+            var a = LinkInputs.ValidGameDataEntriesCached(tmp);
+            CollectionAssert.IsSubsetOf(Enumerable.Range(0, 79).ToArray(), a.ToArray(), "all playbook entries 0-78 are TDB after reading");
+            Assert.AreSame(a, LinkInputs.ValidGameDataEntriesCached(tmp), "cached");
+        }
+        finally { File.Delete(tmp); }
+    }
 }

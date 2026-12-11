@@ -74,4 +74,30 @@ public class LinkCheckerTests
         Assert.AreEqual("team-fields-other:19:offense", i.Id);
         Assert.AreEqual(new LinkFix(19, "offense", 18, "team"), i.Fix);
     }
+
+    [TestMethod]
+    public void InvalidGameDataEntry_OffersOwnFix()
+    {
+        var i = LinkChecker.Check(Teams, [new(7, 1, "X", 11, 0), new(2, 19, "Y", 18, 18)], Catalog, new HashSet<int> { 0, 18, 40, 58 })
+            .Single(x => x.Kind == "playbook-entry-invalid");
+        Assert.AreEqual(new LinkFix(7, "offense", 0), i.Fix);
+    }
+
+    [TestMethod]
+    public void GenericPlaybook_SeparateInfoKind_NotCoachOtherTeam()
+    {
+        var cat = Catalog.Concat([new CatalogEntry("West Coast", true, 36, 76, [])]).ToList();
+        var issues = LinkChecker.Check(Teams, [new(7, 1, "X", 36, 0), new(2, 19, "Y", 18, 18)], cat, new HashSet<int> { 0, 18, 58, 76 });
+        Assert.IsFalse(issues.Any(i => i.Kind == "coach-other-team"));
+        var g = issues.Single(i => i.Kind == "coach-generic-playbook");
+        Assert.AreEqual("info", g.Severity);
+        StringAssert.Contains(g.Message, "West Coast");
+    }
+
+    [TestMethod]
+    public void EntriesUnavailable_Warns()
+    {
+        var issues = LinkChecker.Check(Teams, [new(7, 1, "X", 0, 0), new(2, 19, "Y", 18, 18)], Catalog, null, entriesError: "file locked");
+        StringAssert.Contains(issues.Single(i => i.Kind == "entries-unavailable").Message, "file locked");
+    }
 }

@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useForm, FormProvider } from 'react-hook-form';
+
+import { coachesApi, teamsApi } from '../api';
+
 // Playbook dropdown options (in-game names from the server). A current value that isn't in the list is kept
 // as "Unknown playbook N" so saving never silently changes it.
 function playbookOptions(map, current) {
@@ -8,8 +11,6 @@ function playbookOptions(map, current) {
         entries.unshift([`Unknown playbook ${current}`, current]);
     return entries;
 }
-
-import { coachesApi, teamsApi } from '../api';
 
 export function CoachEditorModal({ coach, onClose, onUpdate }) {
     const methods = useForm({ defaultValues: coach });

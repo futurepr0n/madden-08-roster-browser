@@ -23,13 +23,20 @@ public record LinkIssue(string Id, string Severity, string Kind, int TeamId, str
 /// </summary>
 public static class LinkChecker
 {
+    /// <summary>PLAB ids 0..31 are team playbooks; 32+ are generic ("4-3", "West Coast", "Custom Playbook").</summary>
+    public const int GenericPlaybookStart = 32;
+
     public static List<LinkIssue> Check(IReadOnlyList<TeamLink> teams, IReadOnlyList<HeadCoach> coaches,
-                                        IReadOnlyList<CatalogEntry>? catalog, ISet<int>? validGameDataEntries)
+                                        IReadOnlyList<CatalogEntry>? catalog, ISet<int>? validGameDataEntries,
+                                        string? entriesError = null)
     {
         var issues = new List<LinkIssue>();
         if (catalog == null)
             issues.Add(new("catalog-unavailable", "warning", "catalog-unavailable", 0,
-                "Playbook names aren't available (no DB_TEMPLATES.dat in this workspace), so playbook existence isn't checked.", null));
+                "Playbook names aren't available (DB_TEMPLATES.dat couldn't be read), so playbook existence isn't checked.", null));
+        if (entriesError != null)
+            issues.Add(new("entries-unavailable", "warning", "entries-unavailable", 0,
+                $"GAMEDATA.dat couldn't be read ({entriesError}), so playbook entries aren't checked.", null));
 
         string Name(bool offense, int id) =>
             catalog?.FirstOrDefault(c => c.IsOffense == offense && c.Bgid == id)?.Name ?? $"playbook {id}";
@@ -70,9 +77,14 @@ public static class LinkChecker
                     int entry = PlaybookCatalog.EntryFor(id, offense);
                     if (!validGameDataEntries.Contains(entry))
                         issues.Add(new($"playbook-entry-invalid:{team.TeamId}:{side}", "error", "playbook-entry-invalid", team.TeamId,
-                            $"{team.Abbrev} {side} playbook \"{Name(offense, id)}\" (GAMEDATA entry {entry}) isn't a valid playbook in GAMEDATA.dat.", null));
+                            $"{team.Abbrev} {side} playbook \"{Name(offense, id)}\" (GAMEDATA entry {entry}) isn't a valid playbook in GAMEDATA.dat.",
+                            own >= 0 && id != own ? new LinkFix(hc.Record, side, own) : null));
                 }
-                if (own >= 0 && id != own)
+                if (own >= 0 && id != own && id >= GenericPlaybookStart)
+                    issues.Add(new($"coach-generic-playbook:{team.TeamId}:{side}", "info", "coach-generic-playbook", team.TeamId,
+                        $"{team.Abbrev} head coach {hc.Name} uses the generic {side} playbook \"{Name(offense, id)}\" (often intended).",
+                        new LinkFix(hc.Record, side, own)));
+                else if (own >= 0 && id != own)
                     issues.Add(new($"coach-other-team:{team.TeamId}:{side}", "warning", "coach-other-team", team.TeamId,
                         $"{team.Abbrev} head coach {hc.Name} uses the {side} playbook \"{Name(offense, id)}\" instead of the team's own \"{Name(offense, own)}\".",
                         new LinkFix(hc.Record, side, own)));

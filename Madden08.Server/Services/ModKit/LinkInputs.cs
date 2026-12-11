@@ -25,6 +25,22 @@ public static class LinkInputs
         return (teams, coaches);
     }
 
+    static readonly object CacheLock = new();
+    static (string Path, DateTime Stamp, long Length, ISet<int> Value)? _cache;
+
+    /// <summary>ValidGameDataEntries, reused while the file is unchanged (path + write time + length).</summary>
+    public static ISet<int> ValidGameDataEntriesCached(string gamedataPath)
+    {
+        var fi = new FileInfo(gamedataPath);
+        lock (CacheLock)
+        {
+            if (_cache is { } c && c.Path == gamedataPath && c.Stamp == fi.LastWriteTimeUtc && c.Length == fi.Length) return c.Value;
+            var v = ValidGameDataEntries(gamedataPath);
+            _cache = (gamedataPath, fi.LastWriteTimeUtc, fi.Length, v);
+            return v;
+        }
+    }
+
     /// <summary>GAMEDATA.dat entries that hold a playbook database (data starts with "DB").</summary>
     public static ISet<int> ValidGameDataEntries(string gamedataPath)
     {
