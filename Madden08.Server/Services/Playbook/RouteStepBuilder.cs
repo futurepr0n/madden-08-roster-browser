@@ -62,6 +62,24 @@ public static class RouteStepBuilder
         return result;
     }
 
+    /// <summary>
+    /// ARTL column ranges as the game writes them (TDB_WriteARTLPoints 0x8044AE94): ax/au signed 16-bit,
+    /// ay/av/at signed bytes. Returns a message for the first point out of range, or null.
+    /// </summary>
+    public static string? ArtlRangeError(IReadOnlyList<RoutePoint> absolutePoints)
+    {
+        for (int i = 0; i < absolutePoints.Count; i++)
+        {
+            var p = absolutePoints[i];
+            if (p.XOffset is < short.MinValue or > short.MaxValue || p.ControlU is < short.MinValue or > short.MaxValue)
+                return $"point {i + 1} is too far sideways for the game (X must stay within {short.MinValue}..{short.MaxValue})";
+            foreach (var (v, name) in new[] { (p.YOffset, "Y"), (p.ControlV, "curve Y"), (p.CurveType, "curve type") })
+                if (v is < sbyte.MinValue or > sbyte.MaxValue)
+                    return $"point {i + 1} {name} is {v}, but the game stores it as -128..127; shorten the route";
+        }
+        return null;
+    }
+
     /// <summary>Angle of the first real move step (19/47), or null if the script has none.</summary>
     public static int? FirstMoveAngle(IReadOnlyList<PsalStep> steps) =>
         steps.FirstOrDefault(s => s.Code == 19 || s.Code == 47)?.Val2;

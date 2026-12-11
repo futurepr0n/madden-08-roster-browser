@@ -102,4 +102,13 @@ public class RouteStepBuilderTests
         Assert.AreEqual(40, RouteStepBuilder.FirstMoveAngle(steps));
         Assert.IsNull(RouteStepBuilder.FirstMoveAngle(new List<PsalStep> { new() { Code = 33 }, new() { Code = 255 } }));
     }
+
+    [TestMethod]
+    public void ArtlRange_RejectsYPastSignedByte()
+    {
+        // ARTL ay/av/at are signed bytes, ax/au signed 16-bit (TDB_WriteARTLPoints)
+        Assert.IsNull(RouteStepBuilder.ArtlRangeError(RouteStepBuilder.ToAbsolute(new[] { P(0, -100, 19), P(0, -20, 19) })));
+        StringAssert.Contains(RouteStepBuilder.ArtlRangeError(RouteStepBuilder.ToAbsolute(new[] { P(0, -100, 19), P(0, -40, 19) })), "-128");
+        Assert.IsNotNull(RouteStepBuilder.ArtlRangeError(new[] { new RoutePoint { XOffset = 0, YOffset = 0, ControlV = 200 } }));
+    }
 }
