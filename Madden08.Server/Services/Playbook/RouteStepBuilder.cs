@@ -28,6 +28,23 @@ public static class RouteStepBuilder
         return Math.Clamp(d, 1, 255);
     }
 
+    /// <summary>Madden reads at most this many PSAL steps per player; extra rows are ignored.</summary>
+    public const int MaxSteps = 10;
+
+    /// <summary>
+    /// Returns the steps to write so the script fits the game's 10-step buffer, or null if it can't.
+    /// A trailing terminator (255) that would be the 11th step is dropped: the game ends the
+    /// script after 10 steps anyway.
+    /// </summary>
+    public static List<PsalStep>? FitToGameLimit(int preservedCount, List<PsalStep> steps)
+    {
+        int total = preservedCount + steps.Count;
+        if (total <= MaxSteps) return steps;
+        if (total == MaxSteps + 1 && steps.Count > 0 && steps[^1].Code == 255)
+            return steps.Take(steps.Count - 1).ToList();
+        return null;
+    }
+
     public static List<PsalStep> Build(IReadOnlyList<RoutePoint> points, bool isRunPlay)
     {
         var steps = new List<PsalStep>();

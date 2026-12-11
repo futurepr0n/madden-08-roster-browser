@@ -63,4 +63,25 @@ public class RouteStepBuilderTests
         var s = RouteStepBuilder.Build(new[] { P(-10, -5, 47) }, true);
         CollectionAssert.AreEqual(new[] { 47, 33, 255 }, s.Select(x => x.Code).ToArray());
     }
+
+    static List<PsalStep> Steps(int n)
+    {
+        var l = Enumerable.Range(0, n - 1).Select(_ => new PsalStep { Code = 19, Val1 = 10, Val2 = 32, Val3 = 254 }).ToList();
+        l.Add(new PsalStep { Code = 255 });
+        return l;
+    }
+
+    [TestMethod]
+    public void Limit_TenFits() => Assert.AreEqual(8, RouteStepBuilder.FitToGameLimit(2, Steps(8))!.Count);
+
+    [TestMethod]
+    public void Limit_ElevenWithTerminator_DropsTerminator()
+    {
+        var r = RouteStepBuilder.FitToGameLimit(2, Steps(9));
+        Assert.AreEqual(8, r!.Count);
+        Assert.AreNotEqual(255, r[^1].Code);
+    }
+
+    [TestMethod]
+    public void Limit_Twelve_Rejected() => Assert.IsNull(RouteStepBuilder.FitToGameLimit(2, Steps(10)));
 }

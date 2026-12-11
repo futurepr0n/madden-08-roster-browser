@@ -1455,6 +1455,7 @@ public class PlaybookService
                 }
 
                 // Apply each change — modify BOTH ARTL (visual) AND PSAL (execution)
+                var routeErrors = new List<string>();
                 foreach (var change in changes)
                 {
                     if (!plysArtlLookup.TryGetValue((change.PlayId, change.SlotIndex), out var artlId))
@@ -1462,6 +1463,25 @@ public class PlaybookService
 
                     if (!artlIndexLookup.TryGetValue(artlId, out var artlRecordIndex))
                         continue;
+
+                    // Work out the PSAL steps first: a route the game can't hold is rejected
+                    // before anything (ARTL or PSAL) is written for it.
+                    List<PsalStep>? plannedSteps = null;
+                    if (!artlOnly && plysPsalLookup.TryGetValue((change.PlayId, change.SlotIndex), out var plannedPsalId) && plannedPsalId > 0)
+                    {
+                        int plannedPlyt = playTypeLookup.GetValueOrDefault(change.PlayId, 3);
+                        bool plannedRun = plannedPlyt >= 12 && plannedPlyt <= 19;
+                        var derived = DeriveExecutionSteps(change.RoutePoints, plannedRun);
+                        int preserved = plannedRun ? CountPreservedPreSnapSteps(api, psalIndexLookup, plannedPsalId) : 0;
+                        plannedSteps = Playbook.RouteStepBuilder.FitToGameLimit(preserved, derived);
+                        if (plannedSteps == null)
+                        {
+                            int needed = preserved + derived.Count;
+                            routeErrors.Add($"Play {change.PlayId} slot {change.SlotIndex}: route needs {needed} game steps; " +
+                                            $"Madden reads at most {Playbook.RouteStepBuilder.MaxSteps}. Remove {needed - Playbook.RouteStepBuilder.MaxSteps} point(s).");
+                            continue;
+                        }
+                    }
 
                     // --- ARTL cloning (visual diagram data) ---
                     bool artlShared = artlRefPlays.TryGetValue(artlId, out var artlRefSet) && artlRefSet.Count > 1;
@@ -1549,7 +1569,7 @@ public class PlaybookService
                         // Run plays (PLYT 12-19) use code=47; pass plays use code=19
                         int plyt = playTypeLookup.GetValueOrDefault(change.PlayId, 3);
                         bool isRunPlay = plyt >= 12 && plyt <= 19;
-                        var executionSteps = DeriveExecutionSteps(change.RoutePoints, isRunPlay);
+                        var executionSteps = plannedSteps ?? DeriveExecutionSteps(change.RoutePoints, isRunPlay);
 
                         // Get the record indices for this PSAL ID
                         if (psalIndexLookup.TryGetValue(newPsalId, out var stepIndices))
@@ -1664,11 +1684,15 @@ public class PlaybookService
                 if (clonedArtlCount > 0) parts.Add($"cloned {clonedArtlCount} shared ARTL record(s)");
                 if (clonedPsalCount > 0) parts.Add($"cloned {clonedPsalCount} shared PSAL record(s)");
 
+                if (routeErrors.Count > 0) parts.Add($"rejected {routeErrors.Count} route(s)");
+
                 return new RouteUpdateResult
                 {
-                    Success = true,
+                    Success = updatedCount > 0 || routeErrors.Count == 0,
                     Message = string.Join(", ", parts),
-                    UpdatedCount = updatedCount
+                    Error = routeErrors.Count > 0 ? string.Join(" ", routeErrors) : null,
+                    UpdatedCount = updatedCount,
+                    Errors = routeErrors
                 };
             }
             finally
@@ -1694,6 +1718,22 @@ public class PlaybookService
     ///   code=255 (terminator):         all zeros
     /// Run plays use code=47 for ball carrier movement; code=19 is for pass receivers only.
     /// </summary>
+    /// <summary>
+    /// Number of leading pre-snap steps (codes 52, 27) in a PSAL script that UpdateRoutes keeps.
+    /// </summary>
+    private static int CountPreservedPreSnapSteps(MaddenAPI api, Dictionary<int, List<int>> psalIndexLookup, int psalId)
+    {
+        if (!psalIndexLookup.TryGetValue(psalId, out var indices)) return 0;
+        int count = 0;
+        foreach (var idx in indices.OrderBy(i => Convert.ToInt32(api.GetFieldValue("PSAL", "step", i))))
+        {
+            int code = Convert.ToInt32(api.GetFieldValue("PSAL", "code", idx));
+            if (code != 52 && code != 27) break;
+            count++;
+        }
+        return count;
+    }
+
     private static List<PsalStep> DeriveExecutionSteps(List<RoutePoint> routePoints, bool isRunPlay = false)
         => Playbook.RouteStepBuilder.Build(routePoints, isRunPlay);
 
@@ -2196,6 +2236,8 @@ public record RouteUpdateResult
     public int? ArtlId { get; init; }
     public int? ArtlRecordIndex { get; init; }
     public int UpdatedCount { get; init; }
+    /// <summary>Changes that were rejected (e.g. route exceeds Madden's 10-step limit).</summary>
+    public List<string> Errors { get; init; } = [];
 }
 
 public record PlaybookInfo
