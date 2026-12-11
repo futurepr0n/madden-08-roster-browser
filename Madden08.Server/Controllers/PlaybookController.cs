@@ -204,49 +204,24 @@ public class PlaybookController : ControllerBase
     /// Creates a backup of any existing file first.
     /// </summary>
     [HttpPost("gamedata/deploy-to-documents")]
-    public IActionResult DeployToDocuments()
+    public IActionResult DeployToDocuments([FromBody] InstallRequest? request = null)
     {
-        var data = _playbookService.HasPlaygroundCopy
-            ? _playbookService.GetPlaygroundData()
-            : (_playbookService.IsAvailable ? System.IO.File.ReadAllBytes(_playbookService.GameDataPath) : null);
-
-        if (data == null)
-        {
-            return BadRequest(new { error = "No file available to deploy" });
-        }
-
-        var documentsDir = System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "Madden NFL 08");
-
-        if (!System.IO.Directory.Exists(documentsDir))
-        {
-            return BadRequest(new { error = $"Madden Documents folder not found: {documentsDir}" });
-        }
-
-        var targetPath = System.IO.Path.Combine(documentsDir, "GAMEDATA.dat");
-
-        // Backup existing file if present
-        string? backupPath = null;
-        if (System.IO.File.Exists(targetPath))
-        {
-            backupPath = System.IO.Path.Combine(documentsDir,
-                $"GAMEDATA-backup-{DateTime.Now:yyyyMMdd-HHmmss}.dat");
-            System.IO.File.Copy(targetPath, backupPath);
-        }
-
-        System.IO.File.WriteAllBytes(targetPath, data);
-
+        var r = _playbookService.InstallToGame(request?.TargetPath);
+        if (!r.Success) return BadRequest(new { error = r.Error, path = r.Target });
         return Ok(new
         {
             success = true,
-            path = targetPath,
-            backup = backupPath,
-            message = backupPath != null
-                ? $"Deployed to {targetPath} (backup: {System.IO.Path.GetFileName(backupPath)})"
-                : $"Deployed to {targetPath}"
+            path = r.Target,
+            backup = r.BackupPath,
+            message = r.BackupPath != null
+                ? $"Installed to {r.Target} (backup: {System.IO.Path.GetFileName(r.BackupPath)}). Start Madden to see the changes."
+                : $"Installed to {r.Target}. Start Madden to see the changes."
         });
     }
+
+    /// <summary>Where "Install to game" writes (the game loads GAMEDATA.dat from Documents\Madden NFL 08).</summary>
+    [HttpGet("gamedata/install-target")]
+    public IActionResult GetInstallTarget() => Ok(new { path = PlaybookService.DefaultGameDataTarget, exists = System.IO.File.Exists(PlaybookService.DefaultGameDataTarget) });
 
     /// <summary>
     /// Gets list of modifications made in current session.
@@ -521,7 +496,7 @@ public class PlaybookController : ControllerBase
         // Defensive playbooks: entries 0-31 (with many corrupted/empty entries)
         int entryIndex = type.ToLowerInvariant() switch
         {
-            "offensive" or "offense" or "off" => teamIndex + 48,  // Changed from +40 to +48
+            "offensive" or "offense" or "off" => teamIndex + Madden08.Server.Services.Playbook.PlaybookCatalog.OffenseEntryOffset,  // verified in game: offense = id + 40
             "defensive" or "defense" or "def" => teamIndex,
             _ => -1
         };
@@ -801,6 +776,20 @@ public class PlaybookController : ControllerBase
     /// <summary>
     /// Updates positions for a formation.
     /// </summary>
+    /// <summary>Formation families with their sets (PBST -> SETL) and slot positions.</summary>
+    [HttpGet("entry/{index:int}/formation-sets")]
+    public IActionResult GetFormationSets(int index) => Ok(new { families = _playbookService.GetFormationSets(index) });
+
+    /// <summary>Moves players in one formation set (SETL); rejects moves that leave the field.</summary>
+    [HttpPut("entry/{index:int}/sets/{setlId:int}/positions")]
+    public IActionResult UpdateSetPositions(int index, int setlId, [FromBody] UpdatePositionsRequestDto request)
+    {
+        var positions = request.Positions.Select(p => new SlotPositionUpdate { Slot = p.Slot, X = p.X, Y = p.Y }).ToList();
+        var result = _playbookService.UpdateSetPositions(index, setlId, positions);
+        if (!result.Success) return BadRequest(new { error = result.Error });
+        return Ok(result);
+    }
+
     [HttpPut("entry/{index:int}/formations/{formationId:int}/positions")]
     public IActionResult UpdateFormationPositions(int index, int formationId, [FromBody] UpdatePositionsRequestDto request)
     {
@@ -1234,3 +1223,5 @@ public record FormationFieldChangeDto
     public int FormationId { get; init; }
     public string? Name { get; init; }
 }
+
+public record InstallRequest(string? TargetPath);

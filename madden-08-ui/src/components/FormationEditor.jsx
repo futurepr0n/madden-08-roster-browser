@@ -46,10 +46,18 @@ export function FormationEditor({ entryIndex, playbookData, onUpdate, onClose })
         setLoading(true);
         setError(null);
         try {
-            const data = await playbookApi.getEntryFormations(entryIndex);
-            setFormations(data.formations || []);
-            if (data.formations?.length > 0) {
-                selectFormation(data.formations[0]);
+            // Positions belong to formation *sets* ("Shotgun - 4WR"), not families ("Shotgun").
+            // formationId keeps the family id (duplicate/reassign/play filter); setlId identifies the set.
+            const data = await playbookApi.getFormationSets(entryIndex);
+            const sets = (data.families || []).flatMap(f => (f.sets || []).map(st => ({
+                ...st,
+                formationId: f.formationId,
+                familyName: f.name,
+                name: `${f.name} — ${st.name}`
+            })));
+            setFormations(sets);
+            if (sets.length > 0) {
+                selectFormation(sets[0]);
             }
         } catch (err) {
             setError(err.message || 'Failed to load formations');
@@ -85,12 +93,12 @@ export function FormationEditor({ entryIndex, playbookData, onUpdate, onClose })
                 y: p.y
             }));
 
-            await playbookApi.updateFormationPositions(entryIndex, selectedFormation.formationId, positions);
-            setMessage({ type: 'success', text: 'Positions updated successfully' });
+            const result = await playbookApi.updateSetPositions(entryIndex, selectedFormation.setlId, positions);
+            setMessage({ type: 'success', text: result.message || 'Positions updated successfully' });
             setHasChanges(false);
             onUpdate?.();
         } catch (err) {
-            setMessage({ type: 'error', text: err.message });
+            setMessage({ type: 'error', text: err.response?.data?.error || err.message });
         } finally {
             setSaving(false);
         }
@@ -135,7 +143,8 @@ export function FormationEditor({ entryIndex, playbookData, onUpdate, onClose })
     // Get plays using current formation
     const playsUsingFormation = useMemo(() => {
         if (!playbookData?.plays || !selectedFormation) return [];
-        return playbookData.plays.filter(p => p.formationId === selectedFormation.formationId);
+        // raw PLYL records: a play lines up in exactly one set (SETL)
+        return playbookData.plays.filter(p => (p.SETL ?? p.setl) === selectedFormation.setlId);
     }, [playbookData, selectedFormation]);
 
     // Handle play selection for reassignment
@@ -254,24 +263,24 @@ export function FormationEditor({ entryIndex, playbookData, onUpdate, onClose })
                     overflow: 'auto'
                 }}>
                     <div style={{ padding: '0.5rem', borderBottom: '1px solid var(--glass-border)', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                        {formations.length} Formations
+                        {formations.length} Formation sets
                     </div>
                     {formations.map(fm => (
                         <div
-                            key={fm.formationId}
+                            key={fm.setlId}
                             onClick={() => selectFormation(fm)}
                             style={{
                                 padding: '0.5rem 0.75rem',
                                 cursor: 'pointer',
                                 borderBottom: '1px solid var(--glass-border)',
-                                background: selectedFormation?.formationId === fm.formationId
+                                background: selectedFormation?.setlId === fm.setlId
                                     ? 'var(--accent-color-dim)'
                                     : 'transparent'
                             }}
                         >
                             <div style={{ fontWeight: '500' }}>{fm.name}</div>
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                                {fm.playCount} plays | ID: {fm.formationId}
+                                {fm.playCount} plays | set {fm.setlId}
                             </div>
                         </div>
                     ))}

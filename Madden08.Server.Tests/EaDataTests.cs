@@ -136,4 +136,45 @@ public class EaDataTests
         }
         finally { try { File.Delete(tmp); } catch { } }
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void FormationSets_ShotgunHas4WR()
+    {
+        var src = E40Path();
+        if (src == null) { Assert.Inconclusive("MADDEN_E40 not set"); return; }
+        var tmp = TempCopy(src);
+        try
+        {
+            var fams = Madden08.Server.Services.PlaybookService.GetFormationSetsFromDb(tmp);
+            var shotgun = fams.Single(f => f.Name == "Shotgun");
+            var set = shotgun.Sets.Single(st => st.Name == "4WR");
+            Assert.AreEqual(31, set.SetlId);
+            Assert.AreEqual(11, set.Positions.Count);
+            Assert.IsTrue(set.PlayCount > 0);
+        }
+        finally { try { File.Delete(tmp); } catch { } }
+    }
+
+    [TestMethod, TestCategory("Data")]
+    public void UpdateSet_RejectsOffField()
+    {
+        var src = E40Path();
+        if (src == null) { Assert.Inconclusive("MADDEN_E40 not set"); return; }
+        var tmp = TempCopy(src);
+        try
+        {
+            // Shotgun 4WR slot 3 (tabo 4): variants at x = -15 and +8 yd. +21 yd puts the +8 variant at 29.3 > 26.67
+            var before = File.ReadAllBytes(tmp);
+            var r = Madden08.Server.Services.PlaybookService.UpdateSetPositionsInDb(tmp, 31,
+                [new Madden08.Server.Services.SlotPositionUpdate { Slot = 3, X = 132, Y = 74 }]);
+            Assert.AreEqual(0, r.updated);
+            Assert.IsNotNull(r.error);
+            StringAssert.Contains(r.error, "slot 3");
+            CollectionAssert.AreEqual(before, File.ReadAllBytes(tmp), "file must be unchanged");
+            var r2 = Madden08.Server.Services.PlaybookService.UpdateSetPositionsInDb(tmp, 31,
+                [new Madden08.Server.Services.SlotPositionUpdate { Slot = 5, X = 115, Y = 74 }]);
+            Assert.AreEqual(1, r2.updated, r2.error);
+        }
+        finally { try { File.Delete(tmp); } catch { } }
+    }
 }

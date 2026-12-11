@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { PlayDiagram, PlayDiagramGrid, EmptyPlayDiagram, FIELD_STYLES } from './PlayDiagram';
 import { RouteSelectorPanel } from './RouteSelector';
 import { PlayRosterTable } from './PlayRosterTable';
@@ -81,6 +81,12 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
 
     // Team/playbook selection (for gamedata mode)
     const [selectedTeam, setSelectedTeam] = useState(null);
+    // Playbooks as the game lists them (DB_TEMPLATES PLAB): { name, type, entryIndex, bgid, headCoaches }
+    const [catalog, setCatalog] = useState([]);
+    const [selectedPlaybookEntry, setSelectedPlaybookEntry] = useState(null);
+    // The GAMEDATA entry whose data is on screen; saves go here, never to a recomputed picker value.
+    const [loadedEntryIndex, setLoadedEntryIndex] = useState(null);
+    const loadRequestRef = useRef(0);
     const [playbookType, setPlaybookType] = useState('offensive');
 
     // Playbook data
@@ -216,6 +222,7 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                 hasSessionCopy: status.hasSessionCopy || false
             });
             setQuickBmsAvailable(status.quickBmsAvailable || false);
+            setCatalog(status.playbooks || []);
         } catch (err) {
             console.log('GAMEDATA.dat check failed:', err.message);
             setGameDataAvailable(false);
@@ -234,10 +241,10 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
 
     // Load playbook when team or type changes (gamedata mode)
     useEffect(() => {
-        if (sourceMode === 'gamedata' && selectedTeam !== null) {
+        if (sourceMode === 'gamedata' && (selectedTeam !== null || selectedPlaybookEntry !== null)) {
             loadTeamPlaybook(selectedTeam, playbookType);
         }
-    }, [selectedTeam, playbookType, sourceMode]);
+    }, [selectedTeam, playbookType, sourceMode, selectedPlaybookEntry]);
 
     // Check if roster file is loaded and fetch depth chart
     useEffect(() => {
@@ -514,7 +521,11 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
     };
 
     const loadTeamPlaybook = async (teamIndex, type, retryCount = 0) => {
+        const requestId = ++loadRequestRef.current;      // newer loads make older responses stale
+        const entryToLoad = selectedPlaybookEntry;
         setLoading(true);
+        setLoadedEntryIndex(null);
+        setPendingRouteChanges(new Map());               // pending edits belong to the previous playbook
         setError(null);
         setPlaybookData(null);
         setPlays([]);
@@ -523,7 +534,10 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
         setSelectedPlay(null);
 
         try {
-            const data = await playbookApi.getTeamPlaybook(teamIndex, type);
+            const data = entryToLoad !== null
+                ? await playbookApi.getPlaybookByEntry(entryToLoad)
+                : await playbookApi.getTeamPlaybook(teamIndex, type);
+            if (requestId !== loadRequestRef.current) return;   // a newer load started; ignore this one
 
             if (!data.isValid) {
                 // Auto-retry once on "Failed to open" errors (transient tdbaccess.dll issue)
@@ -538,6 +552,7 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                 return;
             }
 
+            setLoadedEntryIndex(data.entryIndex ?? entryToLoad ?? (type === 'offensive' ? teamIndex + 40 : teamIndex));
             processPlaybookData(data);
 
         } catch (err) {
@@ -639,12 +654,16 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
         if (sourceMode === 'terf' && selectedEntry) {
             return selectedEntry.index;
         }
-        if (sourceMode === 'gamedata' && selectedTeam !== null) {
-            // Corrected mapping: offensive playbooks at entries 48-70, defensive at 0-31
-            return playbookType === 'offensive' ? selectedTeam + 48 : selectedTeam;
+        if (sourceMode === 'gamedata') {
+            return loadedEntryIndex;   // only ever the entry actually loaded (null while loading)
         }
         return null;
-    }, [sourceMode, selectedEntry, selectedTeam, playbookType]);
+    }, [sourceMode, selectedEntry, loadedEntryIndex]);
+
+    const catalogForType = useMemo(
+        () => catalog.filter(p => (p.type || '').toLowerCase().startsWith(playbookType === 'offensive' ? 'off' : 'def')),
+        [catalog, playbookType]);
+    const selectedCatalogItem = catalogForType.find(p => p.entryIndex === selectedPlaybookEntry) || null;
 
     // Save pending changes to GAMEDATA.dat (session copy)
     const handleSaveChanges = async () => {
@@ -997,7 +1016,27 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                         >
                             {gameDataSource.hasSessionCopy ? 'Download Modified' : 'Download'}
                         </button>
+                        <button
+                            onClick={handleDeployToDocuments}
+                            style={{
+                                padding: '0.25rem 0.75rem',
+                                borderRadius: '4px',
+                                border: 'none',
+                                background: 'var(--accent-color, #4a90d9)',
+                                color: '#fff',
+                                cursor: 'pointer',
+                                fontSize: '0.75rem'
+                            }}
+                            title="Copy this file to Documents\Madden NFL 08\GAMEDATA.dat (where the game loads it), backing up the old one. Close Madden first."
+                        >
+                            Install to Game
+                        </button>
                     </div>
+                    {deployResult && (
+                        <div style={{ width: '100%', marginTop: '0.35rem', fontSize: '0.75rem', color: deployResult.success ? '#22c55e' : '#ef4444' }}>
+                            {deployResult.message || deployResult.error}
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -1175,7 +1214,7 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                             <label style={{ fontWeight: '500' }}>Type:</label>
                             <select
                                 value={playbookType}
-                                onChange={(e) => setPlaybookType(e.target.value)}
+                                onChange={(e) => { setSelectedPlaybookEntry(null); setPlaybookType(e.target.value); }}
                                 disabled={!gameDataAvailable || selectedTeam === null}
                                 style={{
                                     padding: '0.5rem',
@@ -1189,6 +1228,40 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                             <option value="defensive">Defensive</option>
                         </select>
                     </div>
+
+                    {catalogForType.length > 0 && (
+                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                            <label style={{ fontWeight: '500' }}>Playbook:</label>
+                            <select
+                                value={selectedPlaybookEntry ?? ''}
+                                onChange={(e) => setSelectedPlaybookEntry(e.target.value === '' ? null : parseInt(e.target.value))}
+                                disabled={!gameDataAvailable}
+                                title="Playbooks by their in-game names (DB_TEMPLATES PLAB). This decides which GAMEDATA entry you edit."
+                                style={{
+                                    padding: '0.5rem',
+                                    borderRadius: '4px',
+                                    border: '1px solid var(--glass-border)',
+                                    background: 'var(--surface-color)',
+                                    color: 'var(--text-color)',
+                                    minWidth: '260px'
+                                }}
+                            >
+                                <option value="">Select a playbook...</option>
+                                {catalogForType.map(p => (
+                                    <option key={p.entryIndex} value={p.entryIndex}>
+                                        {p.name} (entry {p.entryIndex})
+                                    </option>
+                                ))}
+                            </select>
+                            {selectedCatalogItem && (
+                                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted, #9ca3af)' }}>
+                                    {selectedCatalogItem.headCoaches?.length
+                                        ? `Used in games by: ${selectedCatalogItem.headCoaches.join(', ')} — edits affect all of them`
+                                        : 'Not any head coach\'s default; pick it by name (e.g. in Practice)'}
+                                </span>
+                            )}
+                        </div>
+                    )}
 
                     {!gameDataAvailable && (
                             <span style={{ color: 'var(--error-color)', fontSize: '0.9rem' }}>
@@ -1930,7 +2003,7 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                                 fontWeight: '500'
                             }}
                         >
-                            Save Directly to Documents Folder
+                            Install to Game (Documents\Madden NFL 08)
                         </button>
 
                         {deployResult && (

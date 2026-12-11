@@ -474,6 +474,64 @@ public class PlaybookService
     /// Saves the playground copy back to the original file.
     /// Creates a timestamped backup first.
     /// </summary>
+    /// <summary>
+    /// Where the game reads GAMEDATA.dat. With the JINX-style mod layout the game loads data from
+    /// Documents\Madden NFL 08, not the install's data0 folder (an edit installed only in data0 is ignored).
+    /// </summary>
+    public static string DefaultGameDataTarget =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Madden NFL 08", "GAMEDATA.dat");
+
+    static bool IsGameRunning() =>
+        System.Diagnostics.Process.GetProcessesByName("mainapp").Length > 0 ||
+        System.Diagnostics.Process.GetProcessesByName("Madden08").Length > 0;
+
+    /// <summary>Installs the edited GAMEDATA (session copy, or the opened file if nothing was edited) into the game.</summary>
+    public InstallResult InstallToGame(string? targetPath = null)
+    {
+        if (!IsAvailable)
+            return new InstallResult { Success = false, Error = "No GAMEDATA.dat is open" };
+        return InstallFile(WorkingPath, string.IsNullOrWhiteSpace(targetPath) ? DefaultGameDataTarget : targetPath, IsGameRunning);
+    }
+
+    internal static InstallResult InstallFile(string source, string target, Func<bool> gameRunning)
+    {
+        if (gameRunning())
+            return new InstallResult { Success = false, Target = target, Error = "Madden is running; close the game before installing." };
+        var dir = Path.GetDirectoryName(target);
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            return new InstallResult { Success = false, Target = target, Error = $"Folder not found: {dir}" };
+        if (Path.GetFullPath(source).Equals(Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+            return new InstallResult { Success = false, Target = target, Error = "The open file already is the game's GAMEDATA.dat; nothing to install." };
+        string tmp = target + ".installing";
+        string? backup = null;
+        try
+        {
+            File.Copy(source, tmp, true);                       // stage next to the target (same volume)
+            if (File.Exists(target))
+            {
+                backup = target + $".before_install_{DateTime.Now:yyyyMMdd_HHmmss}";
+                for (int n = 2; File.Exists(backup); n++)
+                    backup = target + $".before_install_{DateTime.Now:yyyyMMdd_HHmmss}_{n}";
+                File.Copy(target, backup);
+                File.Replace(tmp, target, null);                // atomic swap: the target is never half-written
+            }
+            else
+            {
+                File.Move(tmp, target);
+            }
+            return new InstallResult { Success = true, Target = target, BackupPath = backup };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            return new InstallResult
+            {
+                Success = false, Target = target, BackupPath = backup,
+                Error = $"Could not install to {target}: {ex.Message}" + (backup != null ? $" (your previous file is backed up as {Path.GetFileName(backup)})" : "")
+            };
+        }
+    }
+
     public string? SavePlaygroundToOriginal()
     {
         if (!HasPlaygroundCopy || _playgroundPath == null)
@@ -516,7 +574,32 @@ public class PlaybookService
     /// - Entries 0-31: Defensive playbooks (many corrupted in original data)
     /// - Entries 48-79: Offensive playbooks (some gaps at 58, 69)
     /// </summary>
+    /// <summary>DB_TEMPLATES.dat the game uses (mod layout: Documents\Madden NFL 08).</summary>
+    public static string DefaultDbTemplatesPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Madden NFL 08", "DB_TEMPLATES.dat");
+
+    /// <summary>
+    /// Playbooks as the game lists them (PLAB names, coach usage) when DB_TEMPLATES.dat is available;
+    /// otherwise a fallback list with the verified offset (offense = index + 40).
+    /// </summary>
     public List<PlaybookInfo> GetAvailablePlaybooks()
+    {
+        var catalog = Playbook.PlaybookCatalog.LoadCached(DefaultDbTemplatesPath);
+        if (catalog != null)
+            return catalog.Select(c => new PlaybookInfo
+            {
+                Id = c.EntryIndex,
+                Name = c.Name,
+                Type = c.IsOffense ? "Offensive" : "Defensive",
+                EntryIndex = c.EntryIndex,
+                IsGeneric = c.Bgid >= 32,
+                Bgid = c.Bgid,
+                HeadCoaches = c.HeadCoaches
+            }).ToList();
+        return GetFallbackPlaybooks();
+    }
+
+    List<PlaybookInfo> GetFallbackPlaybooks()
     {
         var playbooks = new List<PlaybookInfo>();
 
@@ -534,10 +617,10 @@ public class PlaybookService
 
             playbooks.Add(new PlaybookInfo
             {
-                Id = i + 48,  // Corrected from i + 40
+                Id = i + Playbook.PlaybookCatalog.OffenseEntryOffset,
                 Name = TeamNames[i],
                 Type = "Offensive",
-                EntryIndex = i + 48,  // Corrected from i + 40
+                EntryIndex = i + Playbook.PlaybookCatalog.OffenseEntryOffset,
                 IsGeneric = false
             });
         }
@@ -1177,7 +1260,9 @@ public class PlaybookService
             File.WriteAllBytes(tempFile, entry.Data);
             try
             {
-                var (updated, setg) = UpdateSetPositionsInDb(tempFile, setlId, positions);
+                var (updated, setg, error) = UpdateSetPositionsInDb(tempFile, setlId, positions);
+                if (error != null)
+                    return new PlaybookOperationResult { Success = false, Error = error };
                 entries[entryIndex] = entry with { Data = File.ReadAllBytes(tempFile) };
                 TerfWriter.Write(WorkingPath, entries, _originalSourcePath);
                 ClearCache();
@@ -1196,25 +1281,105 @@ public class PlaybookService
         }
     }
 
-    /// <summary>Set-level position update on an extracted TDB file. Slot = SETP.tabo - 1.</summary>
-    internal static (int updated, int setg) UpdateSetPositionsInDb(string dbPath, int setlId, List<SlotPositionUpdate> positions)
+    /// <summary>Half the field width in yards (53.33 / 2); SETG x is yards from the ball.</summary>
+    public const float FieldHalfWidthYards = 26.67f;
+
+    /// <summary>
+    /// Set-level position update on an extracted TDB file. Slot = SETP.tabo - 1.
+    /// All moves are checked first; if any would leave the diagram range (art x 0..180, y 0..255) or put a
+    /// SETG variant off the field (|x| > 26.67 yd), nothing is written and the error names the slot/variant.
+    /// </summary>
+    internal static (int updated, int setg, string? error) UpdateSetPositionsInDb(string dbPath, int setlId, List<SlotPositionUpdate> positions)
+    {
+        lock (Playbook.TdbGate.Lock) return UpdateSetPositionsInDbUnlocked(dbPath, setlId, positions);
+    }
+
+    static (int updated, int setg, string? error) UpdateSetPositionsInDbUnlocked(string dbPath, int setlId, List<SlotPositionUpdate> positions)
     {
         int updated = 0, setg = 0;
         using var api = MaddenAPI.Open(dbPath);
         bool offense = IsOffensiveFormation(api, setlId);
         var setp = api.GetTableRecords("SETP");
+        List<Dictionary<string, object>> setgRows;
+        try { setgRows = api.GetTableRecords("SETG"); } catch { setgRows = []; }
+        var targets = new List<(int index, SlotPositionUpdate pos)>();
         for (int i = 0; i < setp.Count; i++)
         {
             if (Convert.ToInt32(setp[i].GetValueOrDefault("SETL", -1)) != setlId) continue;
             int slot = Convert.ToInt32(setp[i].GetValueOrDefault("tabo", 1)) - 1;
             var pos = positions.FirstOrDefault(p => p.Slot == slot);
             if (pos == null) continue;
+            if (pos.X is < 0 or > 180 || pos.Y is < 0 or > 255)
+                return (0, 0, $"slot {slot}: diagram position ({pos.X}, {pos.Y}) is outside the playbook art area (x 0-180).");
+            float dxYards = (pos.X - Convert.ToInt32(setp[i]["artx"])) * Playbook.FormationShift.YardsPerArtX;
+            int setpId = Convert.ToInt32(setp[i].GetValueOrDefault("SETP", -1));
+            foreach (var g in setgRows.Where(g => Convert.ToInt32(g.GetValueOrDefault("SETP", -2)) == setpId))
+            {
+                float x = BitConverter.Int32BitsToSingle(Convert.ToInt32(g["x___"])) + dxYards;
+                if (Math.Abs(x) > FieldHalfWidthYards)
+                    return (0, 0, $"slot {slot}: this move puts the player at {x:0.0} yd in formation variant {g.GetValueOrDefault("SGF_")} (personnel group), off the field (max ±{FieldHalfWidthYards} yd). Move less.");
+            }
+            targets.Add((i, pos));
+        }
+        foreach (var (i, pos) in targets)
+        {
             setg += ApplyFormationDelta(api, i, pos.X, pos.Y, offense);
             updated++;
         }
-        api.CompactAndSave();
+        if (updated > 0) api.CompactAndSave();
         api.Close();
-        return (updated, setg);
+        return (updated, setg, null);
+    }
+
+    /// <summary>Formation families (PBFM) with their sets (PBST -> SETL) and slot positions.</summary>
+    public List<FormationFamilyInfo> GetFormationSets(int entryIndex)
+    {
+        if (!IsAvailable) return [];
+        var entries = GetCachedEntries();
+        if (entryIndex < 0 || entryIndex >= entries.Count) return [];
+        var tmp = Path.Combine(_tempDir, $"sets_{entryIndex}_{DateTime.Now.Ticks}.db");
+        File.WriteAllBytes(tmp, entries[entryIndex].Data);
+        try { return GetFormationSetsFromDb(tmp); }
+        finally { try { File.Delete(tmp); } catch { } }
+    }
+
+    internal static List<FormationFamilyInfo> GetFormationSetsFromDb(string dbPath)
+    {
+        lock (Playbook.TdbGate.Lock) return GetFormationSetsFromDbUnlocked(dbPath);
+    }
+
+    static List<FormationFamilyInfo> GetFormationSetsFromDbUnlocked(string dbPath)
+    {
+        using var api = MaddenAPI.Open(dbPath);
+        int I(Dictionary<string, object> r, string f) => Convert.ToInt32(r.GetValueOrDefault(f, -1));
+        var pbfm = api.GetTableRecords("PBFM");
+        var pbst = api.GetTableRecords("PBST");
+        var setl = api.GetTableRecords("SETL").GroupBy(r => I(r, "SETL")).ToDictionary(g => g.Key, g => g.First());
+        var setp = api.GetTableRecords("SETP");
+        var playsBySetl = api.GetTableRecords("PLYL").GroupBy(r => I(r, "SETL")).ToDictionary(g => g.Key, g => g.Count());
+        return pbfm.OrderBy(f => I(f, "ord_")).Select(f => new FormationFamilyInfo
+        {
+            FormationId = I(f, "PBFM"),
+            Name = f.GetValueOrDefault("name")?.ToString() ?? "",
+            Sets = pbst.Where(st => I(st, "PBFM") == I(f, "PBFM")).OrderBy(st => I(st, "ord_")).Select(st =>
+            {
+                int id = I(st, "SETL");
+                return new FormationSetInfo
+                {
+                    SetlId = id,
+                    Name = setl.TryGetValue(id, out var sl) ? sl.GetValueOrDefault("name")?.ToString() ?? "" : "",
+                    PlayCount = playsBySetl.GetValueOrDefault(id, 0),
+                    Positions = setp.Where(p => I(p, "SETL") == id).OrderBy(p => I(p, "tabo")).Select(p => new SlotPositionInfo
+                    {
+                        Slot = I(p, "tabo") - 1,
+                        X = I(p, "artx"),
+                        Y = I(p, "arty"),
+                        Epos = I(p, "EPos"),
+                        Dpos = I(p, "DPos")
+                    }).ToList()
+                };
+            }).ToList()
+        }).ToList();
     }
 
     public PlaybookOperationResult UpdateFormationPositions(int entryIndex, int formationId, List<SlotPositionUpdate> positions)
@@ -2396,6 +2561,29 @@ public record RouteUpdateResult
 
 public record RouteSlotRef(int PlayId, int SlotIndex);
 
+public record FormationFamilyInfo
+{
+    public int FormationId { get; init; }
+    public string Name { get; init; } = "";
+    public List<FormationSetInfo> Sets { get; init; } = [];
+}
+
+public record FormationSetInfo
+{
+    public int SetlId { get; init; }
+    public string Name { get; init; } = "";
+    public int PlayCount { get; init; }
+    public List<SlotPositionInfo> Positions { get; init; } = [];
+}
+
+public record InstallResult
+{
+    public bool Success { get; init; }
+    public string? Target { get; init; }
+    public string? BackupPath { get; init; }
+    public string? Error { get; init; }
+}
+
 public record PlaybookInfo
 {
     public int Id { get; init; }
@@ -2403,6 +2591,10 @@ public record PlaybookInfo
     public string Type { get; init; } = "";
     public int EntryIndex { get; init; }
     public bool IsGeneric { get; init; }
+    /// <summary>PLAB.BGID (playbook id used by COCH.CPID/CDID).</summary>
+    public int Bgid { get; init; } = -1;
+    /// <summary>Head coaches whose teams use this playbook in games ("Name (TEAM)").</summary>
+    public List<string> HeadCoaches { get; init; } = [];
 }
 
 public record PlaybookData
