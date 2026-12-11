@@ -1,5 +1,6 @@
 using Madden08.Server.Services;
 using Madden08.Server.Services.ModKit;
+using Madden08.Server.Services.Playbook;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Madden08.Server.Controllers;
@@ -92,6 +93,62 @@ public class ModKitController : ControllerBase
     }
 
     public record UndoRequest(string? TargetDir, bool Force = false);
+
+    List<LinkIssue> RunCheck()
+    {
+        var dir = _workspaces.HasActiveWorkspace ? _workspaces.WorkspaceDirectory! : null;
+        var dbt = dir != null && System.IO.File.Exists(Path.Combine(dir, "DB_TEMPLATES.dat"))
+            ? Path.Combine(dir, "DB_TEMPLATES.dat") : PlaybookService.DefaultDbTemplatesPath;
+        var gamedata = dir != null && System.IO.File.Exists(Path.Combine(dir, "GAMEDATA.dat"))
+            ? Path.Combine(dir, "GAMEDATA.dat") : PlaybookService.DefaultGameDataTarget;
+        var catalog = PlaybookCatalog.LoadCached(dbt);
+        ISet<int>? valid = null;
+        try { if (System.IO.File.Exists(gamedata)) valid = LinkInputs.ValidGameDataEntries(gamedata); } catch { }
+        var (teams, coaches) = _roster.Execute(api => LinkInputs.FromRoster(api));
+        return LinkChecker.Check(teams, coaches, catalog, valid);
+    }
+
+    /// <summary>Consistency check of teams, head coaches and playbooks in the open roster.</summary>
+    [HttpGet("check")]
+    public IActionResult Check()
+    {
+        if (!_roster.IsOpen) return Conflict(new { error = "Open a roster first (the check reads its teams and coaches)." });
+        var issues = RunCheck();
+        return Ok(new { issues, errors = issues.Count(i => i.Severity == "error"), warnings = issues.Count(i => i.Severity == "warning") });
+    }
+
+    public record FixRequest(List<string> Ids);
+
+    /// <summary>Applies the suggested fix of each chosen issue to the open roster (marks it edited), then re-checks.</summary>
+    [HttpPost("check/fix")]
+    public IActionResult Fix([FromBody] FixRequest req)
+    {
+        if (!_roster.IsOpen) return Conflict(new { error = "Open a roster first." });
+        var fixes = RunCheck().Where(i => req.Ids.Contains(i.Id) && i.Fix != null).Select(i => i.Fix!).ToList();
+        foreach (var f in fixes)
+        {
+            if (f.Target == "team")
+            {
+                _roster.Execute(api =>
+                {
+                    var rows = api.GetTableRecords("TEAM");
+                    int row = Enumerable.Range(0, rows.Count).First(i => Convert.ToInt32(rows[i]["TGID"]) == f.CoachRecord);
+                    return api.SetFieldValue("TEAM", f.Side == "offense" ? "TOPB" : "TDPB", row, f.Value);
+                });
+                _roster.MarkDirty();
+            }
+            else
+            {
+                var coach = _roster.Execute(api => api.Coaches.First(c => c.Record == f.CoachRecord));
+                var strategy = f.Side == "offense"
+                    ? coach.Strategy with { OffensePlaybook = (Madden08.API.Domain.Coach.OffensivePlaybook)f.Value }
+                    : coach.Strategy with { DefensePlaybook = (Madden08.API.Domain.Coach.DefensivePlaybook)f.Value };
+                _roster.Update(coach.WithStrategy(strategy));
+            }
+        }
+        var issues = RunCheck();
+        return Ok(new { applied = fixes.Count, issues, errors = issues.Count(i => i.Severity == "error"), warnings = issues.Count(i => i.Severity == "warning") });
+    }
 
     [HttpPost("undo")]
     public IActionResult Undo([FromBody] UndoRequest? req = null)
