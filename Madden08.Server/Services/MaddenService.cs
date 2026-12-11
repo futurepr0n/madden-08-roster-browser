@@ -35,8 +35,13 @@ public class MaddenService : IDisposable
 
     public void Open(string path)
     {
+        var ext = Path.GetExtension(path).ToUpperInvariant();
+        if (ext == ".DB")
+            throw new InvalidOperationException(
+                "Standalone .db playbook files must be opened via PlaybookFileService, not MaddenService.");
+
         _lock.Wait();
-        try 
+        try
         {
             if (_api != null) CloseInternal();
             _api = MaddenAPI.Open(path);
@@ -107,6 +112,28 @@ public class MaddenService : IDisposable
         {
             if (_api == null) throw new InvalidOperationException("No file open");
             return _api.Update(pick);
+        }
+        finally { _lock.Release(); }
+    }
+
+    public void Update(DepthChartEntry entry)
+    {
+        _lock.Wait();
+        try
+        {
+            if (_api == null) throw new InvalidOperationException("No file open");
+            _api.Update(entry);
+        }
+        finally { _lock.Release(); }
+    }
+
+    public void Update(List<DepthChartEntry> entries)
+    {
+        _lock.Wait();
+        try
+        {
+            if (_api == null) throw new InvalidOperationException("No file open");
+            _api.Update(entries);
         }
         finally { _lock.Release(); }
     }

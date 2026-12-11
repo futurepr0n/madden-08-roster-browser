@@ -21,7 +21,15 @@ public class CoachesController : ControllerBase
         if (!_maddenService.IsOpen)
             return BadRequest("No file open");
 
-        return Ok(_maddenService.Execute(api => api.Coaches));
+        try
+        {
+            return Ok(_maddenService.Execute(api => api.Coaches));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error getting coaches: {ex}");
+            return StatusCode(500, ex.Message);
+        }
     }
 
     [HttpPut]

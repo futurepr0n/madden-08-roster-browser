@@ -1,5 +1,6 @@
 using Madden08.API.Domain;
 using Madden08.API.IO;
+using Madden08.Server.Services;
 using Microsoft.AspNetCore.Mvc;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
@@ -12,34 +13,15 @@ namespace Madden08.Server.Controllers;
 public class FileExplorerController : ControllerBase
 {
     private readonly IWebHostEnvironment _env;
+    private readonly WorkspaceService _workspaceService;
 
-    public FileExplorerController(IWebHostEnvironment env)
+    public FileExplorerController(IWebHostEnvironment env, WorkspaceService workspaceService)
     {
         _env = env;
+        _workspaceService = workspaceService;
     }
 
-    [HttpPost("upload")]
-    [DisableRequestSizeLimit]
-    public async Task<IActionResult> UploadFile(IFormFile file)
-    {
-        if (file == null || file.Length == 0)
-            return BadRequest("No file uploaded.");
-
-        var uploadsPath = Path.Combine(_env.ContentRootPath, "uploads");
-        if (!Directory.Exists(uploadsPath))
-            Directory.CreateDirectory(uploadsPath);
-
-        // Sanitize filename but keep extension
-        var fileName = Path.GetFileName(file.FileName);
-        var filePath = Path.Combine(uploadsPath, fileName);
-
-        using (var stream = new FileStream(filePath, FileMode.Create))
-        {
-            await file.CopyToAsync(stream);
-        }
-
-        return Ok(new { filePath, fileName, size = file.Length });
-    }
+    // NOTE: Upload endpoint moved to FilesController.UploadFile with format detection
 
     [HttpGet("explore/logos")]
     public IActionResult GetLogos([FromQuery] string fileName)
@@ -342,19 +324,56 @@ public class FileExplorerController : ControllerBase
 
     private IActionResult LoadDatFile(string fileName, string displayName, bool includeRaw = false)
     {
+        var playgroundDir = Path.Combine(_env.ContentRootPath, "playground");
+        var samplesDir = Path.Combine(_env.ContentRootPath, "samples");
         var solutionRoot = Directory.GetParent(_env.ContentRootPath)?.FullName ?? _env.ContentRootPath;
-        var filePath = Path.Combine(solutionRoot, fileName);
-        Console.WriteLine($"[DEBUG] Loading {displayName} from: {filePath}");
-        Console.WriteLine($"[DEBUG] File exists: {System.IO.File.Exists(filePath)}");
 
-        if (!System.IO.File.Exists(filePath))
+        // Ensure playground directory exists
+        if (!Directory.Exists(playgroundDir))
+            Directory.CreateDirectory(playgroundDir);
+
+        // Playground copy path
+        var nameWithoutExt = Path.GetFileNameWithoutExtension(fileName);
+        var ext = Path.GetExtension(fileName);
+        var playgroundPath = Path.Combine(playgroundDir, $"{nameWithoutExt}_playground{ext}");
+
+        // Source paths (priority order)
+        var samplesPath = Path.Combine(samplesDir, fileName);
+        var legacyPath = Path.Combine(solutionRoot, fileName);
+
+        // Determine source file
+        string? sourcePath = null;
+        string sourceLocation = "";
+        if (System.IO.File.Exists(samplesPath))
         {
-            return NotFound($"{displayName} not found: {filePath}");
+            sourcePath = samplesPath;
+            sourceLocation = "samples";
         }
+        else if (System.IO.File.Exists(legacyPath))
+        {
+            sourcePath = legacyPath;
+            sourceLocation = "project";
+        }
+
+        if (sourcePath == null)
+        {
+            Console.WriteLine($"[DEBUG] {displayName} not found in samples/ or solution root");
+            return NotFound($"{displayName} not found in samples/ or solution root");
+        }
+
+        // Create/update playground copy if source is newer or playground doesn't exist
+        if (!System.IO.File.Exists(playgroundPath) ||
+            System.IO.File.GetLastWriteTimeUtc(sourcePath) > System.IO.File.GetLastWriteTimeUtc(playgroundPath))
+        {
+            Console.WriteLine($"[DEBUG] Creating playground copy of {displayName} from {sourceLocation}");
+            System.IO.File.Copy(sourcePath, playgroundPath, true);
+        }
+
+        Console.WriteLine($"[DEBUG] Loading {displayName} from playground: {playgroundPath}");
 
         try
         {
-            var explorer = new DatFileExplorer(filePath);
+            var explorer = new DatFileExplorer(playgroundPath);
             var entries = explorer.GetEntries();
             Console.WriteLine($"[DEBUG] Got {entries.Count} entries from {displayName}");
 
@@ -373,7 +392,10 @@ public class FileExplorerController : ControllerBase
 
             return Ok(new
             {
-                FilePath = filePath,
+                FilePath = playgroundPath,
+                SourcePath = sourcePath,
+                SourceLocation = sourceLocation,
+                WorkingLocation = "playground",
                 FileType = displayName,
                 TotalFound = result.Count,
                 ValidImages = result.Count(r => r.IsValid),
@@ -482,22 +504,40 @@ public class FileExplorerController : ControllerBase
                 return BadRequest("PNG file is required.");
 
             var sanitizedDatName = Path.GetFileName(datFileName);
-            var solutionRoot = Directory.GetParent(_env.ContentRootPath)?.FullName ?? _env.ContentRootPath;
-            var originalDatPath = Path.Combine(solutionRoot, sanitizedDatName);
 
-            if (!System.IO.File.Exists(originalDatPath))
+            // Resolve the file using the same logic as playground/workspace loading
+            var originalDatPath = ResolvePlaygroundPath(sanitizedDatName);
+            if (originalDatPath == null)
                 return NotFound($"DAT file not found: {sanitizedDatName}");
 
-            // Create the edit copy filename
+            Console.WriteLine($"[REPLACE] Resolved {sanitizedDatName} to: {originalDatPath}");
+
+            // Determine output path - save back to the same file if it's a playground copy,
+            // otherwise create a playground copy for non-destructive editing
+            var playgroundDir = Path.Combine(_env.ContentRootPath, "playground");
+            if (!Directory.Exists(playgroundDir))
+                Directory.CreateDirectory(playgroundDir);
+
             var nameWithoutExt = Path.GetFileNameWithoutExtension(sanitizedDatName);
             var extension = Path.GetExtension(sanitizedDatName);
-            var editDatName = $"{nameWithoutExt}_edit{extension}";
-            var editDatPath = Path.Combine(solutionRoot, editDatName);
+            string editDatPath;
+            string editDatName;
 
-            // Copy original to edit file if it doesn't exist or if we're starting fresh
-            // Always copy to ensure we're working from the original
-            System.IO.File.Copy(originalDatPath, editDatPath, overwrite: true);
-            Console.WriteLine($"[REPLACE] Copied {sanitizedDatName} to {editDatName}");
+            if (originalDatPath.Contains("_playground") || originalDatPath.Contains(Path.Combine("playground", "")))
+            {
+                // Already a playground file - edit in-place
+                editDatPath = originalDatPath;
+                editDatName = Path.GetFileName(originalDatPath);
+            }
+            else
+            {
+                // Create a playground copy for non-destructive editing
+                var baseName = nameWithoutExt.Replace("_playground", "");
+                editDatName = $"{baseName}_playground{extension}";
+                editDatPath = Path.Combine(playgroundDir, editDatName);
+                System.IO.File.Copy(originalDatPath, editDatPath, overwrite: true);
+                Console.WriteLine($"[REPLACE] Created playground copy: {editDatPath}");
+            }
 
             // Save uploaded PNG to temp location
             var uploadsPath = Path.Combine(_env.ContentRootPath, "uploads");
@@ -513,7 +553,7 @@ public class FileExplorerController : ControllerBase
             try
             {
                 // Get original image dimensions from the existing entry
-                var explorer = new DatFileExplorer(originalDatPath);
+                var explorer = new DatFileExplorer(editDatPath);
                 var datEntries = explorer.GetEntries();
 
                 if (entryIndex < 0 || entryIndex >= datEntries.Count)
@@ -524,7 +564,20 @@ public class FileExplorerController : ControllerBase
                 var originalImageEntry = datEntries[entryIndex];
                 int originalWidth = originalImageEntry.Width;
                 int originalHeight = originalImageEntry.Height;
-                Console.WriteLine($"[REPLACE] Original entry dimensions: {originalWidth}x{originalHeight}");
+
+                // Read the original entry's mipmap count from MMAP header (offset 0x0E, 2 bytes)
+                int originalMipmapCount = 1;
+                var origRawData = originalImageEntry.RawData.Length > 0 ? originalImageEntry.RawData : originalImageEntry.PNGData;
+                // Get raw MMAP bytes from the TERF entry directly
+                var origTerfEntry = TerfReader.ReadEntry(editDatPath, entryIndex);
+                if (origTerfEntry.Data.Length >= 0x10 &&
+                    origTerfEntry.Data[0] == (byte)'M' && origTerfEntry.Data[1] == (byte)'M' &&
+                    origTerfEntry.Data[2] == (byte)'A' && origTerfEntry.Data[3] == (byte)'P')
+                {
+                    originalMipmapCount = BitConverter.ToInt16(origTerfEntry.Data, 0x0E);
+                    if (originalMipmapCount <= 0 || originalMipmapCount > 16) originalMipmapCount = 1;
+                }
+                Console.WriteLine($"[REPLACE] Original entry: {originalWidth}x{originalHeight}, {originalMipmapCount} mipmap(s), {origTerfEntry.Data.Length} bytes");
 
                 // Load and process the PNG
                 using var image = Image.Load<Rgba32>(tempPngPath);
@@ -532,8 +585,6 @@ public class FileExplorerController : ControllerBase
 
                 // Apply resize/crop based on mode
                 string mode = resizeMode?.ToLower() ?? "none";
-                int finalWidth = image.Width;
-                int finalHeight = image.Height;
 
                 if (mode == "fit")
                 {
@@ -544,8 +595,6 @@ public class FileExplorerController : ControllerBase
                     if (tgtWidth > 0 && tgtHeight > 0)
                     {
                         image.Mutate(x => x.Resize(tgtWidth, tgtHeight));
-                        finalWidth = tgtWidth;
-                        finalHeight = tgtHeight;
                         Console.WriteLine($"[REPLACE] Resized (fit) to {tgtWidth}x{tgtHeight}");
                     }
                 }
@@ -566,42 +615,18 @@ public class FileExplorerController : ControllerBase
                     if (cw > 0 && ch > 0)
                     {
                         image.Mutate(x => x.Crop(new Rectangle(cx, cy, cw, ch)));
-                        finalWidth = cw;
-                        finalHeight = ch;
                         Console.WriteLine($"[REPLACE] Cropped region ({cx},{cy}) {cw}x{ch}");
                     }
                 }
                 // mode == "none" - use image as-is
 
-                Console.WriteLine($"[REPLACE] Final dimensions: {finalWidth}x{finalHeight}");
+                Console.WriteLine($"[REPLACE] Final dimensions: {image.Width}x{image.Height}");
 
-                // Quantize to 256 colors
-                var quantResult = ImageQuantizer.Quantize(image, 256);
-                if (!quantResult.Success)
-                {
-                    return BadRequest($"Quantization failed: {quantResult.ErrorMessage}");
-                }
-                Console.WriteLine($"[REPLACE] Quantized to {quantResult.Width}x{quantResult.Height}");
-
-                // Generate mipmaps
-                int mipLevels = mipmapLevels ?? 3;
-                var mipmaps = MipmapGenerator.GenerateIndexedMipmaps(
-                    quantResult.Pixels,
-                    quantResult.Palette,
-                    quantResult.Width,
-                    quantResult.Height,
-                    mipLevels
-                );
-                Console.WriteLine($"[REPLACE] Generated {mipmaps.Count} mipmaps");
-
-                // Build MMAP format
-                var mmapData = MMAPWriter.Write(
-                    quantResult.Palette,
-                    mipmaps,
-                    quantResult.Width,
-                    quantResult.Height
-                );
-                Console.WriteLine($"[REPLACE] Created MMAP: {mmapData.Length} bytes");
+                // Use template-based approach (falls back to Write() automatically)
+                int mipLevels = mipmapLevels ?? originalMipmapCount;
+                var (mmapData, usedTemplate) = MMAPWriter.WriteWithTemplateFallback(
+                    origTerfEntry.Data, image, mipLevels);
+                Console.WriteLine($"[REPLACE] MMAP: {mmapData.Length} bytes (template={usedTemplate})");
 
                 // Load the edit file and replace the entry
                 var editor = new DatFileEditor(editDatPath);
@@ -626,9 +651,9 @@ public class FileExplorerController : ControllerBase
                     originalSize = originalEntry.Data.Length,
                     newSize = mmapData.Length,
                     originalDimensions = new { width = originalWidth, height = originalHeight },
-                    newDimensions = new { width = quantResult.Width, height = quantResult.Height },
+                    newDimensions = new { width = image.Width, height = image.Height },
                     resizeMode = mode,
-                    mipmapCount = mipmaps.Count
+                    usedTemplate
                 });
             }
             finally
@@ -684,6 +709,337 @@ public class FileExplorerController : ControllerBase
         var editDatName = $"{nameWithoutExt}_edit{extension}";
 
         return LoadDatFile(editDatName, $"Edited: {editDatName}", includeRaw);
+    }
+
+    /// <summary>
+    /// Load a specific file from the playground directory.
+    /// Handles both original names (will look for _playground version) and explicit _playground names.
+    /// </summary>
+    [HttpGet("explore/playground/{fileName}")]
+    public IActionResult GetPlaygroundDatFile(string fileName, [FromQuery] bool includeRaw = false)
+    {
+        var sanitizedName = Path.GetFileName(fileName);
+        var playgroundDir = Path.Combine(_env.ContentRootPath, "playground");
+        var samplesDir = Path.Combine(_env.ContentRootPath, "samples");
+
+        // Ensure playground directory exists
+        if (!Directory.Exists(playgroundDir))
+            Directory.CreateDirectory(playgroundDir);
+
+        // Determine if this is already a _playground file or an original
+        string playgroundPath;
+        string displayName;
+
+        if (sanitizedName.Contains("_playground"))
+        {
+            // Already a playground filename - use directly
+            playgroundPath = Path.Combine(playgroundDir, sanitizedName);
+            displayName = $"Working Copy: {sanitizedName}";
+        }
+        else
+        {
+            // Convert to playground filename
+            var nameWithoutExt = Path.GetFileNameWithoutExtension(sanitizedName);
+            var extension = Path.GetExtension(sanitizedName);
+            var playgroundFileName = $"{nameWithoutExt}_playground{extension}";
+            playgroundPath = Path.Combine(playgroundDir, playgroundFileName);
+            displayName = $"Working Copy: {playgroundFileName}";
+        }
+
+        // If playground file doesn't exist, try workspace directory, then samples
+        if (!System.IO.File.Exists(playgroundPath))
+        {
+            // Check active workspace directory
+            var originalName = sanitizedName.Replace("_playground", "");
+            if (_workspaceService.HasActiveWorkspace && _workspaceService.WorkspaceDirectory != null)
+            {
+                var workspacePath = Path.Combine(_workspaceService.WorkspaceDirectory, originalName);
+                if (System.IO.File.Exists(workspacePath))
+                {
+                    // Use workspace file directly (no copy needed)
+                    playgroundPath = workspacePath;
+                    displayName = $"Workspace: {originalName}";
+                    Console.WriteLine($"[PLAYGROUND] Using workspace file: {workspacePath}");
+                }
+            }
+
+            // Fall back to samples if still not found
+            if (!System.IO.File.Exists(playgroundPath))
+            {
+                var samplesPath = Path.Combine(samplesDir, originalName);
+
+                if (System.IO.File.Exists(samplesPath))
+                {
+                    Console.WriteLine($"[PLAYGROUND] Creating playground copy from samples: {playgroundPath}");
+                    System.IO.File.Copy(samplesPath, playgroundPath, true);
+                }
+                else
+                {
+                    return NotFound($"Playground file not found and no source available: {sanitizedName}");
+                }
+            }
+        }
+
+        Console.WriteLine($"[PLAYGROUND] Loading: {playgroundPath}");
+
+        try
+        {
+            var explorer = new DatFileExplorer(playgroundPath);
+            var entries = explorer.GetEntries();
+            Console.WriteLine($"[PLAYGROUND] Got {entries.Count} entries");
+
+            var result = entries.Where(e => e.IsValid || e.PNGData.Length > 0).Select(item => new
+            {
+                Index = item.Index,
+                Size = item.Size,
+                Format = item.Format,
+                Width = item.Width,
+                Height = item.Height,
+                IsValid = item.IsValid,
+                ErrorMessage = item.ErrorMessage,
+                PNGBase64 = item.PNGData.Length > 0 ? Convert.ToBase64String(item.PNGData) : null,
+                RawBase64 = includeRaw && (!item.IsValid || item.PNGData.Length == 0) ? Convert.ToBase64String(item.RawData) : (string?)null
+            }).ToList();
+
+            return Ok(new
+            {
+                FilePath = playgroundPath,
+                FileName = Path.GetFileName(playgroundPath),
+                WorkingLocation = "playground",
+                FileType = displayName,
+                TotalFound = result.Count,
+                ValidImages = result.Count(r => r.IsValid),
+                IsPlayground = true,
+                Entries = result
+            });
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, $"Error reading playground file: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Get lightweight metadata for all entries in a .dat file without loading image data.
+    /// Uses TerfReader.ReadMetadataOnly() + header peeking for instant response on large files.
+    /// </summary>
+    [HttpGet("explore/playground/{fileName}/metadata")]
+    public IActionResult GetPlaygroundMetadata(string fileName)
+    {
+        var sanitizedName = Path.GetFileName(fileName);
+
+        // Resolve the file path (same logic as GetPlaygroundDatFile)
+        string? filePath = ResolvePlaygroundPath(sanitizedName);
+        if (filePath == null)
+            return NotFound($"File not found: {sanitizedName}");
+
+        try
+        {
+            var (entries, dataChunkStart) = TerfReader.ReadMetadataOnly(filePath);
+            var result = new List<object>();
+
+            // Open file once to peek at header bytes for format detection
+            using var fs = System.IO.File.OpenRead(filePath);
+            using var reader = new BinaryReader(fs);
+
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                bool isCompressed = entry.Algo != 0;
+                int effectiveSize = isCompressed ? entry.DecompressedSize : entry.Size;
+                bool isEmpty = entry.Size == 0;
+
+                string format = "Unknown";
+                int? width = null, height = null;
+
+                if (isEmpty)
+                {
+                    format = "Empty";
+                }
+                else if (!isCompressed && dataChunkStart > 0 && entry.Size > 0)
+                {
+                    // Read first 64 bytes to detect format
+                    var absoluteOffset = dataChunkStart + entry.Offset;
+                    if (absoluteOffset < fs.Length)
+                    {
+                        reader.BaseStream.Seek(absoluteOffset, SeekOrigin.Begin);
+                        int bytesToRead = Math.Min(64, entry.Size);
+                        var headerBytes = reader.ReadBytes(bytesToRead);
+
+                        if (headerBytes.Length >= 4)
+                        {
+                            // DDS: "DDS " magic
+                            if (headerBytes[0] == 'D' && headerBytes[1] == 'D' && headerBytes[2] == 'S' && headerBytes[3] == ' ')
+                            {
+                                format = "DDS";
+                                // DDS header: height at offset 12, width at offset 16
+                                if (headerBytes.Length >= 20)
+                                {
+                                    height = BitConverter.ToInt32(headerBytes, 12);
+                                    width = BitConverter.ToInt32(headerBytes, 16);
+                                }
+                            }
+                            // MMAP: "MMAP" magic
+                            else if (headerBytes[0] == 'M' && headerBytes[1] == 'M' && headerBytes[2] == 'A' && headerBytes[3] == 'P')
+                            {
+                                format = "MMAP";
+                                // MMAP: width at 0x28, height at 0x2A
+                                if (headerBytes.Length >= 0x2C)
+                                {
+                                    width = BitConverter.ToUInt16(headerBytes, 0x28);
+                                    height = BitConverter.ToUInt16(headerBytes, 0x2A);
+                                }
+                            }
+                            // EA Shape: 00 01 02 03
+                            else if (headerBytes[0] == 0x00 && headerBytes[1] == 0x01 && headerBytes[2] == 0x02 && headerBytes[3] == 0x03)
+                            {
+                                format = "EA Shape";
+                                // EA Shape: width at 0x20, height at 0x22
+                                if (headerBytes.Length >= 0x24)
+                                {
+                                    width = BitConverter.ToUInt16(headerBytes, 0x20);
+                                    height = BitConverter.ToUInt16(headerBytes, 0x22);
+                                }
+                            }
+                            // TDB: "DB" magic
+                            else if (headerBytes[0] == 'D' && headerBytes[1] == 'B')
+                            {
+                                format = "TDB";
+                            }
+                            // FSH: scan for "FSH" in first 64 bytes
+                            else
+                            {
+                                for (int k = 0; k < headerBytes.Length - 2; k++)
+                                {
+                                    if (headerBytes[k] == 0x46 && headerBytes[k + 1] == 0x53 && headerBytes[k + 2] == 0x48)
+                                    {
+                                        format = "FSH";
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                else if (isCompressed)
+                {
+                    format = "Compressed";
+                }
+
+                result.Add(new
+                {
+                    index = i,
+                    size = effectiveSize,
+                    compressedSize = entry.Size,
+                    decompressedSize = entry.DecompressedSize,
+                    format,
+                    width,
+                    height,
+                    isCompressed,
+                    algo = entry.Algo
+                });
+            }
+
+            return Ok(new
+            {
+                fileName = Path.GetFileName(filePath),
+                filePath,
+                entryCount = entries.Count,
+                entries = result
+            });
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, $"Error reading metadata: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Load a single entry from a .dat file on-demand, returning full PNG data.
+    /// Uses TerfReader.ReadEntry() for efficient single-entry loading.
+    /// </summary>
+    [HttpGet("explore/playground/{fileName}/entry/{index:int}")]
+    public IActionResult GetPlaygroundEntry(string fileName, int index)
+    {
+        var sanitizedName = Path.GetFileName(fileName);
+
+        string? filePath = ResolvePlaygroundPath(sanitizedName);
+        if (filePath == null)
+            return NotFound($"File not found: {sanitizedName}");
+
+        try
+        {
+            var entry = TerfReader.ReadEntry(filePath, index);
+            var explorer = new DatFileExplorer(filePath);
+            var parsed = explorer.ParseEntry(entry.Data, index);
+
+            return Ok(new
+            {
+                index = parsed.Index,
+                size = parsed.Size,
+                format = parsed.Format,
+                width = parsed.Width,
+                height = parsed.Height,
+                isValid = parsed.IsValid,
+                errorMessage = parsed.ErrorMessage,
+                pngBase64 = parsed.PNGData.Length > 0 ? Convert.ToBase64String(parsed.PNGData) : null
+            });
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return BadRequest($"Entry index {index} is out of range");
+        }
+        catch (Exception ex)
+        {
+            return StatusCode(500, $"Error reading entry {index}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Resolves a filename to the actual file path, checking playground, workspace, and samples directories.
+    /// </summary>
+    private string? ResolvePlaygroundPath(string sanitizedName)
+    {
+        var playgroundDir = Path.Combine(_env.ContentRootPath, "playground");
+        var samplesDir = Path.Combine(_env.ContentRootPath, "samples");
+
+        if (!Directory.Exists(playgroundDir))
+            Directory.CreateDirectory(playgroundDir);
+
+        string playgroundPath;
+        if (sanitizedName.Contains("_playground"))
+        {
+            playgroundPath = Path.Combine(playgroundDir, sanitizedName);
+        }
+        else
+        {
+            var nameWithoutExt = Path.GetFileNameWithoutExtension(sanitizedName);
+            var extension = Path.GetExtension(sanitizedName);
+            playgroundPath = Path.Combine(playgroundDir, $"{nameWithoutExt}_playground{extension}");
+        }
+
+        if (System.IO.File.Exists(playgroundPath))
+            return playgroundPath;
+
+        // Check workspace directory
+        var originalName = sanitizedName.Replace("_playground", "");
+        if (_workspaceService.HasActiveWorkspace && _workspaceService.WorkspaceDirectory != null)
+        {
+            var workspacePath = Path.Combine(_workspaceService.WorkspaceDirectory, originalName);
+            if (System.IO.File.Exists(workspacePath))
+                return workspacePath;
+        }
+
+        // Fall back to samples
+        var samplesPath = Path.Combine(samplesDir, originalName);
+        if (System.IO.File.Exists(samplesPath))
+        {
+            // Copy to playground first
+            System.IO.File.Copy(samplesPath, playgroundPath, true);
+            return playgroundPath;
+        }
+
+        return null;
     }
 
     #region Session-Based File Management
@@ -979,6 +1335,18 @@ public class FileExplorerController : ControllerBase
                 int originalWidth = originalImageEntry.Width;
                 int originalHeight = originalImageEntry.Height;
 
+                // Read original TERF entry for template-based replacement
+                var origTerfEntry = TerfReader.ReadEntry(newVersionPath, entryIndex);
+                int originalMipmapCount = 1;
+                if (origTerfEntry.Data.Length >= 0x10 &&
+                    origTerfEntry.Data[0] == (byte)'M' && origTerfEntry.Data[1] == (byte)'M' &&
+                    origTerfEntry.Data[2] == (byte)'A' && origTerfEntry.Data[3] == (byte)'P')
+                {
+                    originalMipmapCount = BitConverter.ToInt16(origTerfEntry.Data, 0x0E);
+                    if (originalMipmapCount <= 0 || originalMipmapCount > 16) originalMipmapCount = 1;
+                }
+                Console.WriteLine($"[SESSION] Original entry: {originalWidth}x{originalHeight}, {originalMipmapCount} mipmap(s)");
+
                 // Load and process the PNG
                 using var image = Image.Load<Rgba32>(tempPngPath);
 
@@ -1005,19 +1373,11 @@ public class FileExplorerController : ControllerBase
                         image.Mutate(x => x.Crop(new Rectangle(cx, cy, cw, ch)));
                 }
 
-                // Quantize and generate mipmaps
-                var quantResult = ImageQuantizer.Quantize(image, 256);
-                if (!quantResult.Success)
-                    return BadRequest($"Quantization failed: {quantResult.ErrorMessage}");
-
-                int mipLevels = mipmapLevels ?? 3;
-                var mipmaps = MipmapGenerator.GenerateIndexedMipmaps(
-                    quantResult.Pixels, quantResult.Palette,
-                    quantResult.Width, quantResult.Height, mipLevels);
-
-                var mmapData = MMAPWriter.Write(
-                    quantResult.Palette, mipmaps,
-                    quantResult.Width, quantResult.Height);
+                // Use template-based approach (falls back to Write() automatically)
+                int mipLevels = mipmapLevels ?? originalMipmapCount;
+                var (mmapData, usedTemplate) = MMAPWriter.WriteWithTemplateFallback(
+                    origTerfEntry.Data, image, mipLevels);
+                Console.WriteLine($"[SESSION] MMAP: {mmapData.Length} bytes (template={usedTemplate})");
 
                 // Replace the entry
                 var editor = new DatFileEditor(newVersionPath);
@@ -1036,8 +1396,9 @@ public class FileExplorerController : ControllerBase
                     fileSize = fileInfo.Length,
                     entryIndex,
                     originalDimensions = new { width = originalWidth, height = originalHeight },
-                    newDimensions = new { width = quantResult.Width, height = quantResult.Height },
-                    resizeMode = mode
+                    newDimensions = new { width = image.Width, height = image.Height },
+                    resizeMode = mode,
+                    usedTemplate
                 });
             }
             finally

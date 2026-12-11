@@ -24,7 +24,15 @@ public class DraftController : ControllerBase
         if (_maddenService.FileType == FileType.Roster)
             return Ok(new List<DraftPick>());
 
-        return Ok(_maddenService.Execute(api => api.DraftPicks));
+        try
+        {
+            return Ok(_maddenService.Execute(api => api.DraftPicks));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error getting draft picks: {ex}");
+            return StatusCode(500, ex.Message);
+        }
     }
 
     [HttpPut]

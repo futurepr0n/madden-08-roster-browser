@@ -1,4 +1,5 @@
 using Madden08.Server.Services;
+using Microsoft.Extensions.FileProviders;
 
 // Prevent thread pool starvation during startup and synchronous native DLL operations
 // The tdbaccess.dll uses synchronous P/Invoke, so we need adequate thread pool capacity
@@ -12,6 +13,10 @@ builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 builder.Services.AddSingleton<MaddenService>();
+builder.Services.AddSingleton<PlaybookFileService>();
+builder.Services.AddSingleton<PlaybookService>();
+builder.Services.AddSingleton<PortraitService>();
+builder.Services.AddSingleton<WorkspaceService>();
 
 builder.Services.AddCors(options =>
 {
@@ -38,6 +43,17 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("AllowAll");
+
+// Serve static files from Resources folder at /resources/
+var resourcesPath = Path.Combine(builder.Environment.ContentRootPath, "Resources");
+if (Directory.Exists(resourcesPath))
+{
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(resourcesPath),
+        RequestPath = "/resources"
+    });
+}
 
 app.UseHttpsRedirection();
 
