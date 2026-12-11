@@ -24,6 +24,7 @@ import LogoExplorer from './components/LogoExplorer';
 import DebugEntries from './components/DebugEntries';
 import ImageEditor from './components/ImageEditor';
 import { WorkspacePicker } from './components/WorkspacePicker';
+import { WorkspaceInstallPanel } from './components/WorkspaceInstallPanel';
 import './index.css';
 
 function AppContent() {
@@ -546,6 +547,7 @@ function AppContent() {
                     } />
 
                     {/* Other pages */}
+                    <Route path="/install" element={<WorkspaceInstallPanel currentWorkspace={currentWorkspace} />} />
                     <Route path="/explorer" element={<TableExplorer currentFile={currentFile} currentPlaybookFile={currentPlaybookFile} onFileLoaded={handleFileOpened} />} />
                     <Route path="/logos" element={<LogoExplorer currentArtFile={currentArtFile} onArtFileLoaded={handleArtFileLoaded} currentWorkspace={currentWorkspace} />} />
                     <Route path="/analysis" element={
