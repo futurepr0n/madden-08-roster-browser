@@ -1,0 +1,68 @@
+using Madden08.Server.Services.ModKit;
+using Madden08.Server.Services.Playbook;
+
+namespace Madden08.Server.Tests;
+
+[TestClass]
+public class LinkCheckerTests
+{
+    static readonly List<TeamLink> Teams = [new(1, "CHI", 0, 0), new(19, "DET", 18, 18)];
+    static readonly List<CatalogEntry> Catalog =
+    [
+        new("CHI - B.Johnson", true, 0, 40, []), new("CHI - B.Johnson", false, 0, 0, []),
+        new("DET - D.Campbell", true, 18, 58, []), new("DET - D.Campbell", false, 18, 18, []),
+        new("MIA - M.McDaniel", true, 11, 51, []), new("TEN - B.Callahan", false, 29, 29, []),
+    ];
+    static readonly HashSet<int> Valid = [0, 18, 29, 40, 51, 58];
+
+    [TestMethod]
+    public void CoachOnOwnPlaybooks_NoIssues() =>
+        Assert.AreEqual(0, LinkChecker.Check(Teams, [new(1, 1, "Ben Johnson", 0, 0), new(2, 19, "Dan Campbell", 18, 18)], Catalog, Valid).Count);
+
+    [TestMethod]
+    public void ChiDefenseOnTen_WarnsWithOwnFix()
+    {
+        var issues = LinkChecker.Check(Teams, [new(7, 1, "Matt Eberflus", 0, 29), new(2, 19, "Dan Campbell", 18, 18)], Catalog, Valid);
+        var i = issues.Single();
+        Assert.AreEqual("coach-other-team:1:defense", i.Id);
+        Assert.AreEqual("warning", i.Severity);
+        StringAssert.Contains(i.Message, "TEN - B.Callahan");
+        Assert.AreEqual(new LinkFix(7, "defense", 0), i.Fix);
+    }
+
+    [TestMethod]
+    public void MissingPlab_Error()
+    {
+        var i = LinkChecker.Check(Teams, [new(7, 1, "X", 99, 0), new(2, 19, "Y", 18, 18)], Catalog, Valid)
+            .Single(x => x.Kind == "playbook-missing");
+        Assert.AreEqual("error", i.Severity);
+    }
+
+    [TestMethod]
+    public void InvalidGameDataEntry_Error()
+    {
+        var issues = LinkChecker.Check(Teams, [new(7, 1, "X", 11, 0), new(2, 19, "Y", 18, 18)], Catalog, new HashSet<int> { 0, 18, 58 });
+        Assert.IsTrue(issues.Any(x => x.Kind == "playbook-entry-invalid" && x.Severity == "error" && x.Message.Contains("51")));
+    }
+
+    [TestMethod]
+    public void NoCatalog_SingleWarning_CoachRulesStillRun()
+    {
+        var issues = LinkChecker.Check(Teams, [new(7, 1, "X", 0, 29), new(2, 19, "Y", 18, 18)], null, null);
+        Assert.AreEqual(1, issues.Count(x => x.Kind == "catalog-unavailable"));
+        Assert.IsTrue(issues.Any(x => x.Kind == "coach-other-team"));
+    }
+
+    [TestMethod]
+    public void TwoHeadCoaches_WarnNoFix()
+    {
+        var i = LinkChecker.Check(Teams, [new(7, 1, "A", 0, 0), new(8, 1, "B", 0, 0), new(2, 19, "Y", 18, 18)], Catalog, Valid)
+            .Single(x => x.Kind == "two-head-coaches");
+        Assert.IsNull(i.Fix);
+        StringAssert.Contains(i.Message, "A"); StringAssert.Contains(i.Message, "B");
+    }
+
+    [TestMethod]
+    public void NoHeadCoach_Warn() =>
+        Assert.IsTrue(LinkChecker.Check(Teams, [new(2, 19, "Y", 18, 18)], Catalog, Valid).Any(x => x.Kind == "no-head-coach" && x.TeamId == 1));
+}
