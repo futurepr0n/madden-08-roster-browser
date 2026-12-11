@@ -1155,6 +1155,68 @@ public class PlaybookService
     /// <summary>
     /// Updates positions for a formation's SETP records.
     /// </summary>
+    /// <summary>
+    /// Moves players of one formation *set* (SETL). In this data PBFM is a formation family ("Shotgun")
+    /// and its sets ("4WR", "2RB 3WR"...) hang off PBST.SETL; PBFM has no SETL field, so
+    /// UpdateFormationPositions (which looks for PBFM.SETL) can't find any SETP rows.
+    /// </summary>
+    public PlaybookOperationResult UpdateSetPositions(int entryIndex, int setlId, List<SlotPositionUpdate> positions)
+    {
+        if (!IsAvailable)
+            return new PlaybookOperationResult { Success = false, Error = "GAMEDATA.dat not found" };
+        try
+        {
+            EnsurePlaygroundCopy();
+            var entries = TerfReader.Read(WorkingPath);
+            if (entryIndex < 0 || entryIndex >= entries.Count)
+                return new PlaybookOperationResult { Success = false, Error = $"Entry index {entryIndex} out of range" };
+            var entry = entries[entryIndex];
+            if (entry.Data.Length < 2 || entry.Data[0] != 'D' || entry.Data[1] != 'B')
+                return new PlaybookOperationResult { Success = false, Error = "Entry is not a valid TDB file" };
+            var tempFile = Path.Combine(_tempDir, $"set_pos_{entryIndex}_{DateTime.Now.Ticks}.db");
+            File.WriteAllBytes(tempFile, entry.Data);
+            try
+            {
+                var (updated, setg) = UpdateSetPositionsInDb(tempFile, setlId, positions);
+                entries[entryIndex] = entry with { Data = File.ReadAllBytes(tempFile) };
+                TerfWriter.Write(WorkingPath, entries, _originalSourcePath);
+                ClearCache();
+                return new PlaybookOperationResult
+                {
+                    Success = updated > 0,
+                    Message = $"Updated {updated} slot position(s) in set {setlId} ({setg} on-field position row(s))",
+                    Error = updated > 0 ? null : $"No matching slots in set {setlId}"
+                };
+            }
+            finally { try { File.Delete(tempFile); } catch { } }
+        }
+        catch (Exception ex)
+        {
+            return new PlaybookOperationResult { Success = false, Error = ex.Message };
+        }
+    }
+
+    /// <summary>Set-level position update on an extracted TDB file. Slot = SETP.tabo - 1.</summary>
+    internal static (int updated, int setg) UpdateSetPositionsInDb(string dbPath, int setlId, List<SlotPositionUpdate> positions)
+    {
+        int updated = 0, setg = 0;
+        using var api = MaddenAPI.Open(dbPath);
+        bool offense = IsOffensiveFormation(api, setlId);
+        var setp = api.GetTableRecords("SETP");
+        for (int i = 0; i < setp.Count; i++)
+        {
+            if (Convert.ToInt32(setp[i].GetValueOrDefault("SETL", -1)) != setlId) continue;
+            int slot = Convert.ToInt32(setp[i].GetValueOrDefault("tabo", 1)) - 1;
+            var pos = positions.FirstOrDefault(p => p.Slot == slot);
+            if (pos == null) continue;
+            setg += ApplyFormationDelta(api, i, pos.X, pos.Y, offense);
+            updated++;
+        }
+        api.CompactAndSave();
+        api.Close();
+        return (updated, setg);
+    }
+
     public PlaybookOperationResult UpdateFormationPositions(int entryIndex, int formationId, List<SlotPositionUpdate> positions)
     {
         if (!IsAvailable)
