@@ -1,5 +1,16 @@
 # Route Editor Guide
 
+> **Getting edits into the game (2026-12-11, verified in game).** Full reference:
+> `fatboy-football/docs/analysis/playbook-editing-pipeline.md`.
+> 1. Close Madden. Load `Documents\Madden NFL 08\GAMEDATA.dat` (that's the file the game reads, not `data0`).
+> 2. Pick **Type** and **Playbook** by its in-game name (e.g. "CHI - B.Johnson (entry 40)"); the note shows which
+>    head coaches use it in games.
+> 3. Edit routes (points are steps from the previous point; ≤10 game steps; the editor converts to the game's
+>    format) and formations (per **set**, e.g. "Shotgun — 4WR"; off-field moves are refused).
+> 4. **Install to Game** writes `Documents\Madden NFL 08\GAMEDATA.dat` with a `.before_install_<time>` backup.
+> 5. In Madden, pick the playbook by name (e.g. Practice) and run the play.
+
+
 This document describes the playbook route editor functionality in the Madden 08 Editor, including the session copy system for safe editing and the unified visual/coordinate editor.
 
 ## Overview
