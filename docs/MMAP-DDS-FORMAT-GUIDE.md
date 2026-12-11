@@ -91,6 +91,28 @@ Offset    Size    Description
 0x150B0   1024    Palette data (256 entries × 4 bytes RGBA)
 ```
 
+### 512x512 Single-Mipmap Layout (Player Portraits)
+
+Player portraits in `UIS_LIB_PLAYER_PORT.dat` use a single mipmap at 512x512:
+
+```
+Offset    Size      Description
+──────────────────────────────────────────────────────────
+0x00      40        MMAP Header (same structure as above)
+0x28      16        Mipmap 0 descriptor (512x512)
+0x38      8         Padding to 0x40
+0x40      262,144   Mipmap 0 pixel data (512×512)
+0x40040   12        Palette descriptor
+0x4004C   1,024     Palette data (256 entries × RGBA)
+──────────────────────────────────────────────────────────
+Total: ~263,292 bytes
+```
+
+Key differences from team logos:
+- Only **1 mipmap** (not 3)
+- Pixel data is 4× larger (262,144 vs 65,536)
+- Modded files use 512x512; original unmodded files use 96x96
+
 ### Mipmap Descriptor Structure (16 bytes)
 
 ```
@@ -302,10 +324,33 @@ QuickBMS with `comtype ea_madden` extracts MMAP files as DDS. It handles:
 ### Key Files in This Project
 
 - `Madden08.API/src/IO/MMAPReader.cs` - MMAP parsing and MMAP→DDS conversion
+- `Madden08.API/src/IO/MMAPWriter.cs` - MMAP writing (includes `WriteFromTemplate()` for game-compatible output)
 - `Madden08.API/src/IO/DDSReader.cs` - DDS parsing
+- `Madden08.API/src/IO/DDSWriter.cs` - DDS P8 writing
 - `Madden08.API/src/IO/ImageConverter.cs` - DDS/MMAP to PNG conversion
+- `Madden08.API/src/IO/ImageQuantizer.cs` - PNG → 256-color quantization
+- `Madden08.API/src/IO/MipmapGenerator.cs` - Indexed mipmap generation
 - `Madden08.API/src/IO/TerfReader.cs` - TERF container extraction
+- `Madden08.API/src/IO/TerfWriter.cs` - TERF container writing
+- `Madden08.API/src/Domain/DatFileEditor.cs` - High-level TERF entry replacement
 - `Madden08.API/src/Domain/Team/TeamLogoReader.cs` - High-level logo reading
+
+### MMAPWriter.WriteFromTemplate() — Critical Method
+
+The **only verified approach** for producing game-compatible MMAP files. Instead of building
+headers from scratch, it copies the original entry byte-for-byte and only splices in new
+pixel data and palette at the exact offsets read from the template.
+
+```csharp
+// Template splice: preserves all header bytes, only replaces pixel + palette data
+byte[]? result = MMAPWriter.WriteFromTemplate(originalMmapData, bgraPalette, pixels);
+
+// High-level helper with auto-resize and fallback
+var (mmapData, usedTemplate) = MMAPWriter.WriteWithTemplateFallback(
+    originalEntryData, image, mipmapLevelsFallback);
+```
+
+See `docs/formats/art-replacement-guide.md` for the full workflow guide.
 
 ### MMAPReader.ConvertToDDS() Key Logic
 

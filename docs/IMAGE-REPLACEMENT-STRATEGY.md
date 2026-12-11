@@ -44,9 +44,37 @@ This document outlines a comprehensive plan for implementing image replacement f
 
 ---
 
-## Missing Capabilities
+## Implementation Status (Updated 2026-02-09)
 
-### What We Need to Build (Writing/Replacement)
+### All Components — COMPLETE
+
+| Component | Status | File Location |
+|-----------|--------|---------------|
+| PNG → P8 Quantization | ✅ Complete | `Madden08.API/src/IO/ImageQuantizer.cs` |
+| Mipmap Generation | ✅ Complete | `Madden08.API/src/IO/MipmapGenerator.cs` |
+| DDS P8 Builder | ✅ Complete | `Madden08.API/src/IO/DDSWriter.cs` |
+| MMAP Writer (from scratch) | ✅ Complete | `MMAPWriter.Write()` |
+| MMAP Writer (template splice) | ✅ Complete, **VERIFIED IN-GAME** | `MMAPWriter.WriteFromTemplate()` |
+| Template Fallback Helper | ✅ Complete | `MMAPWriter.WriteWithTemplateFallback()` |
+| Template Indexed Helper | ✅ Complete | `MMAPWriter.WriteFromTemplateWithIndexedData()` |
+| TERF Writer | ✅ Complete | `Madden08.API/src/IO/TerfWriter.cs` |
+| Entry Replacement Logic | ✅ Complete | `Madden08.API/src/Domain/DatFileEditor.cs` |
+
+### Critical Discovery: Template Splice
+
+Building MMAP headers from scratch (`MMAPWriter.Write()`) produces entries the game rejects.
+The **template splice** approach (`MMAPWriter.WriteFromTemplate()`) copies the original entry's
+exact bytes and only overwrites pixel data + palette at their precise offsets. This is the
+only approach verified to produce game-compatible output.
+
+All three replacement endpoints now use template splice with automatic fallback.
+See `docs/formats/art-replacement-guide.md` for the full workflow guide.
+
+---
+
+## Original Estimates (Preserved for Reference)
+
+### What We Needed to Build (Writing/Replacement)
 
 | Component | Complexity | Estimated Effort | Dependencies |
 |-----------|------------|------------------|--------------|
