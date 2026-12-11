@@ -474,6 +474,44 @@ public class PlaybookService
     /// Saves the playground copy back to the original file.
     /// Creates a timestamped backup first.
     /// </summary>
+    /// <summary>
+    /// Where the game reads GAMEDATA.dat. With the JINX-style mod layout the game loads data from
+    /// Documents\Madden NFL 08, not the install's data0 folder (an edit installed only in data0 is ignored).
+    /// </summary>
+    public static string DefaultGameDataTarget =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Madden NFL 08", "GAMEDATA.dat");
+
+    static bool IsGameRunning() =>
+        System.Diagnostics.Process.GetProcessesByName("mainapp").Length > 0 ||
+        System.Diagnostics.Process.GetProcessesByName("Madden08").Length > 0;
+
+    /// <summary>Installs the edited GAMEDATA (session copy, or the opened file if nothing was edited) into the game.</summary>
+    public InstallResult InstallToGame(string? targetPath = null)
+    {
+        if (!IsAvailable)
+            return new InstallResult { Success = false, Error = "No GAMEDATA.dat is open" };
+        return InstallFile(WorkingPath, string.IsNullOrWhiteSpace(targetPath) ? DefaultGameDataTarget : targetPath, IsGameRunning);
+    }
+
+    internal static InstallResult InstallFile(string source, string target, Func<bool> gameRunning)
+    {
+        if (gameRunning())
+            return new InstallResult { Success = false, Target = target, Error = "Madden is running; close the game before installing." };
+        var dir = Path.GetDirectoryName(target);
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            return new InstallResult { Success = false, Target = target, Error = $"Folder not found: {dir}" };
+        if (Path.GetFullPath(source).Equals(Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+            return new InstallResult { Success = false, Target = target, Error = "The open file already is the game's GAMEDATA.dat; nothing to install." };
+        string? backup = null;
+        if (File.Exists(target))
+        {
+            backup = target + $".before_install_{DateTime.Now:yyyyMMdd_HHmmss}";
+            File.Copy(target, backup);
+        }
+        File.Copy(source, target, true);
+        return new InstallResult { Success = true, Target = target, BackupPath = backup };
+    }
+
     public string? SavePlaygroundToOriginal()
     {
         if (!HasPlaygroundCopy || _playgroundPath == null)
@@ -2395,6 +2433,14 @@ public record RouteUpdateResult
 }
 
 public record RouteSlotRef(int PlayId, int SlotIndex);
+
+public record InstallResult
+{
+    public bool Success { get; init; }
+    public string? Target { get; init; }
+    public string? BackupPath { get; init; }
+    public string? Error { get; init; }
+}
 
 public record PlaybookInfo
 {

@@ -997,7 +997,27 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                         >
                             {gameDataSource.hasSessionCopy ? 'Download Modified' : 'Download'}
                         </button>
+                        <button
+                            onClick={handleDeployToDocuments}
+                            style={{
+                                padding: '0.25rem 0.75rem',
+                                borderRadius: '4px',
+                                border: 'none',
+                                background: 'var(--accent-color, #4a90d9)',
+                                color: '#fff',
+                                cursor: 'pointer',
+                                fontSize: '0.75rem'
+                            }}
+                            title="Copy this file to Documents\Madden NFL 08\GAMEDATA.dat (where the game loads it), backing up the old one. Close Madden first."
+                        >
+                            Install to Game
+                        </button>
                     </div>
+                    {deployResult && (
+                        <div style={{ width: '100%', marginTop: '0.35rem', fontSize: '0.75rem', color: deployResult.success ? '#22c55e' : '#ef4444' }}>
+                            {deployResult.message || deployResult.error}
+                        </div>
+                    )}
                 </div>
             )}
 
@@ -1930,7 +1950,7 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                                 fontWeight: '500'
                             }}
                         >
-                            Save Directly to Documents Folder
+                            Install to Game (Documents\Madden NFL 08)
                         </button>
 
                         {deployResult && (
