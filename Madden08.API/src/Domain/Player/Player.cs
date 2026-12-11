@@ -22,23 +22,26 @@ namespace Madden08.API.Domain;
 /// <param name="Contract">The players contract.</param>
 /// <param name="JerseyNumber">The players jersey number.</param>
 /// <param name="Attributes">The players ratings.</param>
-public record Player(int Record, 
-                     int Id, 
-                     string FirstName, 
-                     string LastName, 
-                     PlayerPosition Position, 
-                     PlayerDraftInformation DraftInformation, 
-                     int Age, 
-                     int Height, 
-                     int Weight, 
-                     int YearsPro, 
-                     int Morale, 
-                     bool ProBowler, 
-                     bool Icon, 
-                     int TeamId, 
-                     PlayerContract Contract, 
-                     int JerseyNumber, 
-                     PlayerAttributes Attributes): IDomainRecord
+public record Player(int Record,
+                     int Id,
+                     string FirstName,
+                     string LastName,
+                     PlayerPosition Position,
+                     PlayerDraftInformation DraftInformation,
+                     int Age,
+                     int Height,
+                     int Weight,
+                     int YearsPro,
+                     int Morale,
+                     bool ProBowler,
+                     bool Icon,
+                     int TeamId,
+                     PlayerContract Contract,
+                     int JerseyNumber,
+                     PlayerAttributes Attributes,
+                     int PrimaryRole = 45,
+                     int SecondaryRole = 45,
+                     int PortraitId = 0): IDomainRecord
 {
     /// <summary>
     /// Provide a feet and inches display of the height.

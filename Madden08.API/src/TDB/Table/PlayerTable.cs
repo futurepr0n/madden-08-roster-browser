@@ -62,6 +62,9 @@ internal record PlayerTable : ITable<Player>
     private const string IMP = "PIMP";
     private const string TGH = "PTGH";
     private const string KIR = "PKIR";
+    private const string PRIMARYROLE = "PROL";
+    private const string SECONDARYROLE = "PRL2";
+    private const string PORTRAITINDEX = "PSXP";
 
     private const int MoneyFactor = 10000;
 
@@ -103,6 +106,9 @@ internal record PlayerTable : ITable<Player>
             ]
         ),
         JerseyNumber: record.TryGetInt(JERSEYNUMBER),
+        PrimaryRole: record.TryGetInt(PRIMARYROLE),
+        SecondaryRole: record.TryGetInt(SECONDARYROLE),
+        PortraitId: record.TryGetInt(PORTRAITINDEX) + 1,
         Attributes: new PlayerAttributes(
             OVR: record.TryGetInt(OVR),
             SPD: record.TryGetInt(SPD),
@@ -131,18 +137,31 @@ internal record PlayerTable : ITable<Player>
 
     public void Save(Player item, TableRecord record)
     {
+        // Identity / bio
+        record.SetString(FIRSTNAME, item.FirstName);
+        record.SetString(LASTNAME, item.LastName);
         record.SetInt(POSITION, (int)item.Position);
-        record.SetInt(COLLEGE, (int)item.DraftInformation.College);
-        record.SetInt(DRAFTROUND, item.DraftInformation.Round);
-        record.SetInt(DRAFTPICK, item.DraftInformation.Pick);
+        record.SetInt(AGE, item.Age);
+        record.SetInt(HEIGHT, item.Height);
         record.SetInt(WEIGHT, item.Weight);
+        record.SetInt(YEARSPRO, item.YearsPro);
+        record.SetInt(JERSEYNUMBER, item.JerseyNumber);
         record.SetInt(MORALE, item.Morale);
         record.SetInt(ALLSTAR, item.ProBowler ? 1 : 0);
         record.SetInt(ICON, item.Icon ? 1 : 0);
         record.SetInt(TEAM, item.TeamId);
+
+        // Draft
+        record.SetInt(COLLEGE, (int)item.DraftInformation.College);
+        record.SetInt(DRAFTROUND, item.DraftInformation.Round);
+        record.SetInt(DRAFTPICK, item.DraftInformation.Pick);
+
+        // Contract
+        record.SetInt(TOTALSALARY, item.Contract.TotalSalary / MoneyFactor);
+        record.SetInt(TOTALBONUS, item.Contract.TotalBonus / MoneyFactor);
         record.SetInt(CONTRACTLENGTH, item.Contract.Length);
         record.SetInt(CONTRACTLEFT, item.Contract.YearsLeft);
-        
+
         var year1 = item.Contract.GetSalary(1);
         var year2 = item.Contract.GetSalary(2);
         var year3 = item.Contract.GetSalary(3);
@@ -151,20 +170,44 @@ internal record PlayerTable : ITable<Player>
         var year6 = item.Contract.GetSalary(6);
         var year7 = item.Contract.GetSalary(7);
 
-        record.SetInt(SALARYYEAR1, year1.Salary);
-        record.SetInt(SALARYYEAR2, year2.Salary);
-        record.SetInt(SALARYYEAR3, year3.Salary);
-        record.SetInt(SALARYYEAR4, year4.Salary);
-        record.SetInt(SALARYYEAR5, year5.Salary);
-        record.SetInt(SALARYYEAR6, year6.Salary);
-        record.SetInt(SALARYYEAR7, year7.Salary);
+        record.SetInt(SALARYYEAR1, year1.Salary / MoneyFactor);
+        record.SetInt(SALARYYEAR2, year2.Salary / MoneyFactor);
+        record.SetInt(SALARYYEAR3, year3.Salary / MoneyFactor);
+        record.SetInt(SALARYYEAR4, year4.Salary / MoneyFactor);
+        record.SetInt(SALARYYEAR5, year5.Salary / MoneyFactor);
+        record.SetInt(SALARYYEAR6, year6.Salary / MoneyFactor);
+        record.SetInt(SALARYYEAR7, year7.Salary / MoneyFactor);
 
-        record.SetInt(BONUSYEAR1, year1.Bonus);
-        record.SetInt(BONUSYEAR2, year2.Bonus);
-        record.SetInt(BONUSYEAR3, year3.Bonus);
-        record.SetInt(BONUSYEAR4, year4.Bonus);
-        record.SetInt(BONUSYEAR5, year5.Bonus);
-        record.SetInt(BONUSYEAR6, year6.Bonus);
-        record.SetInt(BONUSYEAR7, year7.Bonus);
+        record.SetInt(BONUSYEAR1, year1.Bonus / MoneyFactor);
+        record.SetInt(BONUSYEAR2, year2.Bonus / MoneyFactor);
+        record.SetInt(BONUSYEAR3, year3.Bonus / MoneyFactor);
+        record.SetInt(BONUSYEAR4, year4.Bonus / MoneyFactor);
+        record.SetInt(BONUSYEAR5, year5.Bonus / MoneyFactor);
+        record.SetInt(BONUSYEAR6, year6.Bonus / MoneyFactor);
+        record.SetInt(BONUSYEAR7, year7.Bonus / MoneyFactor);
+
+        // Attributes
+        record.SetInt(OVR, item.Attributes.OVR);
+        record.SetInt(SPD, item.Attributes.SPD);
+        record.SetInt(STR, item.Attributes.STR);
+        record.SetInt(AWR, item.Attributes.AWR);
+        record.SetInt(AGI, item.Attributes.AGI);
+        record.SetInt(ACC, item.Attributes.ACC);
+        record.SetInt(CTH, item.Attributes.CTH);
+        record.SetInt(CAR, item.Attributes.CAR);
+        record.SetInt(JMP, item.Attributes.JMP);
+        record.SetInt(BTK, item.Attributes.BTK);
+        record.SetInt(TAK, item.Attributes.TAK);
+        record.SetInt(THP, item.Attributes.THP);
+        record.SetInt(THA, item.Attributes.THA);
+        record.SetInt(PBK, item.Attributes.PBK);
+        record.SetInt(RBK, item.Attributes.RBK);
+        record.SetInt(KPW, item.Attributes.KPW);
+        record.SetInt(KAC, item.Attributes.KAC);
+        record.SetInt(STA, item.Attributes.STA);
+        record.SetInt(INJ, item.Attributes.INJ);
+        record.SetInt(IMP, item.Attributes.IMP);
+        record.SetInt(TGH, item.Attributes.TGH);
+        record.SetInt(KIR, item.Attributes.KR);
     }
 }

@@ -6,6 +6,167 @@ namespace Madden08.API.Tests;
 [TestClass]
 public class TerfComparisonTest
 {
+    // Path constants for test data
+    private static readonly string SamplesRoot = Path.GetFullPath(Path.Combine(
+        Directory.GetCurrentDirectory(), "..", "..", "..", "..", "Madden08.Server", "samples"));
+    private static readonly string GoldCopyPath = @"C:\Users\Mark\Development\fatboy-football\orig\pc\data0\GAMEDATA.dat";
+
+    [TestMethod]
+    public void AnalyzeGoldCopyRawData()
+    {
+        // Analyze the raw compressed data to understand the format
+        var goldPath = @"C:\Users\Mark\Development\fatboy-football\orig\pc\data0\GAMEDATA.dat";
+
+        if (!File.Exists(goldPath))
+        {
+            Assert.Inconclusive($"Gold copy not found: {goldPath}");
+            return;
+        }
+
+        Console.WriteLine($"Analyzing raw data from: {goldPath}");
+
+        using var fs = File.OpenRead(goldPath);
+        using var reader = new BinaryReader(fs);
+
+        // Skip to DATA chunk to get raw compressed data
+        var entries = new List<(int Index, int Offset, int Size, int Algo, int DecompSize)>();
+        int fileCount = 0;
+        long dataChunkStart = 0;
+
+        while (reader.BaseStream.Position < reader.BaseStream.Length)
+        {
+            var chunkStart = reader.BaseStream.Position;
+            var typeBytes = reader.ReadBytes(4);
+            if (typeBytes.Length < 4) break;
+
+            var type = System.Text.Encoding.ASCII.GetString(typeBytes);
+            var size = reader.ReadInt32();
+            if (size <= 0) break;
+
+            switch (type)
+            {
+                case "TERF":
+                    reader.ReadBytes(6);
+                    fileCount = reader.ReadInt16();
+                    break;
+
+                case "DIR1":
+                    for (int i = 0; i < fileCount; i++)
+                    {
+                        var offset = reader.ReadInt32();
+                        var fileSize = reader.ReadInt32();
+                        entries.Add((i, offset, fileSize, 0, 0));
+                    }
+                    break;
+
+                case "COMP":
+                    for (int i = 0; i < fileCount; i++)
+                    {
+                        var algo = reader.ReadInt32();
+                        var decompSize = reader.ReadInt32();
+                        if (i < entries.Count)
+                        {
+                            var e = entries[i];
+                            entries[i] = (e.Index, e.Offset, e.Size, algo, decompSize);
+                        }
+                    }
+                    break;
+
+                case "DATA":
+                    dataChunkStart = chunkStart;
+                    break;
+            }
+
+            reader.BaseStream.Seek(chunkStart + size, SeekOrigin.Begin);
+        }
+
+        Console.WriteLine($"Total entries: {entries.Count}");
+        Console.WriteLine($"DATA chunk start: 0x{dataChunkStart:X}");
+
+        // Show first few compressed entries
+        var compressedEntries = entries.Where(e => e.Algo != 0).Take(5).ToList();
+        foreach (var entry in compressedEntries)
+        {
+            var absoluteOffset = dataChunkStart + entry.Offset;
+            reader.BaseStream.Seek(absoluteOffset, SeekOrigin.Begin);
+            var rawData = reader.ReadBytes(Math.Min(64, entry.Size));
+
+            Console.WriteLine($"\nEntry {entry.Index}: Algo={entry.Algo}, CompSize={entry.Size}, DecompSize={entry.DecompSize}");
+            Console.WriteLine($"  Absolute offset: 0x{absoluteOffset:X}");
+            Console.WriteLine($"  First 64 bytes (hex): {BitConverter.ToString(rawData).Replace("-", " ")}");
+            Console.WriteLine($"  First 16 as ASCII: '{new string(rawData.Take(16).Select(b => b >= 32 && b < 127 ? (char)b : '.').ToArray())}'");
+
+            // Analyze command bytes
+            if (rawData.Length > 0)
+            {
+                var firstByte = rawData[0];
+                Console.WriteLine($"  First byte: 0x{firstByte:X2} ({firstByte}) - High bit {((firstByte & 0x80) != 0 ? "SET" : "CLEAR")}");
+
+                if (firstByte == 0x10 || firstByte == 0x11)
+                    Console.WriteLine($"  -> Looks like standard RefPack header (0x10/0x11 0xFB)");
+                else if (firstByte == 0xFB)
+                    Console.WriteLine($"  -> Looks like headerless RefPack (0xFB)");
+                else if ((firstByte & 0x80) != 0)
+                    Console.WriteLine($"  -> EA Madden format: Literal command, count = {firstByte & 0x7F}");
+                else if (firstByte == 0)
+                    Console.WriteLine($"  -> Stop code");
+                else
+                    Console.WriteLine($"  -> EA Madden format: Match command, length = {firstByte}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void DecompressGoldCopyGamedata()
+    {
+        // Test the Gold copy GAMEDATA.dat
+        // Note: GAMEDATA.dat contains various game data files, not just TDB/MMAP
+        var goldPath = @"C:\Users\Mark\Development\fatboy-football\orig\pc\data0\GAMEDATA.dat";
+
+        if (!File.Exists(goldPath))
+        {
+            Assert.Inconclusive($"Gold copy not found: {goldPath}");
+            return;
+        }
+
+        Console.WriteLine($"Testing Gold copy: {goldPath}");
+
+        var entries = TerfReader.Read(goldPath);
+        Console.WriteLine($"Total entries: {entries.Count}");
+
+        int validTdb = 0;
+        int validMmap = 0;
+        int sizeMatch = 0;
+        int sizeMismatch = 0;
+
+        foreach (var entry in entries)
+        {
+            if (EAMaddenRefPack.IsTdbSignature(entry.Data))
+                validTdb++;
+            else if (EAMaddenRefPack.IsMmapSignature(entry.Data))
+                validMmap++;
+
+            // Check if decompressed size matches expected
+            int expectedSize = entry.Algo != 0 ? entry.DecompressedSize : entry.Size;
+            if (entry.Data.Length == expectedSize)
+                sizeMatch++;
+            else
+            {
+                sizeMismatch++;
+                Console.WriteLine($"Entry {entry.Index}: Size mismatch - expected {expectedSize}, got {entry.Data.Length}");
+            }
+        }
+
+        Console.WriteLine($"\nValid TDB entries: {validTdb}");
+        Console.WriteLine($"Valid MMAP entries: {validMmap}");
+        Console.WriteLine($"Entries with correct size: {sizeMatch}");
+        Console.WriteLine($"Entries with wrong size: {sizeMismatch}");
+
+        // The key validation: all entries should decompress to the correct size
+        Assert.AreEqual(entries.Count, sizeMatch,
+            $"All entries should have correct decompressed size. {sizeMismatch} entries have wrong size.");
+    }
+
     [TestMethod]
     public void CompareDecompressedDataWithQuickBMS()
     {
@@ -323,4 +484,113 @@ public class TerfComparisonTest
             }
         }
     }
+
+    #region Multi-Version Test Coverage
+
+    /// <summary>
+    /// Helper method to validate a TERF archive decompresses correctly.
+    /// </summary>
+    private static void ValidateTerfDecompression(string path, string description)
+    {
+        if (!File.Exists(path))
+        {
+            Assert.Inconclusive($"{description} not found: {path}");
+            return;
+        }
+
+        Console.WriteLine($"Testing {description}: {Path.GetFileName(path)}");
+        Console.WriteLine($"  Path: {path}");
+
+        var entries = TerfReader.Read(path);
+        Console.WriteLine($"  Total entries: {entries.Count}");
+
+        int validTdb = 0;
+        int validMmap = 0;
+        int sizeMatch = 0;
+        int sizeMismatch = 0;
+
+        foreach (var entry in entries)
+        {
+            if (EAMaddenRefPack.IsTdbSignature(entry.Data))
+                validTdb++;
+            else if (EAMaddenRefPack.IsMmapSignature(entry.Data))
+                validMmap++;
+
+            // Check if decompressed size matches expected
+            int expectedSize = entry.Algo != 0 ? entry.DecompressedSize : entry.Size;
+            if (entry.Data.Length == expectedSize)
+                sizeMatch++;
+            else
+            {
+                sizeMismatch++;
+                if (sizeMismatch <= 5) // Only log first 5 mismatches
+                {
+                    Console.WriteLine($"  Entry {entry.Index}: Size mismatch - expected {expectedSize}, got {entry.Data.Length}");
+                }
+            }
+        }
+
+        Console.WriteLine($"  Valid TDB entries: {validTdb}");
+        Console.WriteLine($"  Valid MMAP entries: {validMmap}");
+        Console.WriteLine($"  Other entries: {entries.Count - validTdb - validMmap}");
+        Console.WriteLine($"  Entries with correct size: {sizeMatch}/{entries.Count}");
+
+        Assert.AreEqual(entries.Count, sizeMatch,
+            $"All entries should have correct decompressed size. {sizeMismatch} entries have wrong size.");
+    }
+
+    [TestMethod]
+    public void Decompress_SamplesGamedata_DecompressesCorrectly()
+    {
+        var path = Path.Combine(SamplesRoot, "GAMEDATA.dat");
+        ValidateTerfDecompression(path, "Samples GAMEDATA.dat");
+    }
+
+    [TestMethod]
+    public void Decompress_SamplesGamedataModified_DecompressesCorrectly()
+    {
+        var path = Path.Combine(SamplesRoot, "GAMEDATA-modified.dat");
+        ValidateTerfDecompression(path, "GAMEDATA-modified.dat (2011 mod version)");
+    }
+
+    [TestMethod]
+    public void Decompress_SamplesGamedataTweaked_DecompressesCorrectly()
+    {
+        var path = Path.Combine(SamplesRoot, "GAMEDATA-tweaked.dat");
+        ValidateTerfDecompression(path, "GAMEDATA-tweaked.dat");
+    }
+
+    [TestMethod]
+    public void Decompress_SamplesGamedataUncompressed_DecompressesCorrectly()
+    {
+        var path = Path.Combine(SamplesRoot, "GAMEDATA-uncompressed.dat");
+        ValidateTerfDecompression(path, "GAMEDATA-uncompressed.dat");
+    }
+
+    [TestMethod]
+    public void Decompress_SamplesUisLibTeamLogos_DecompressesCorrectly()
+    {
+        var path = Path.Combine(SamplesRoot, "UIS_LIB_TEAM_LOGOS.dat");
+        ValidateTerfDecompression(path, "UIS_LIB_TEAM_LOGOS.dat");
+    }
+
+    [TestMethod]
+    public void Decompress_GoldCopyGamedata_HasExpectedEntryCount()
+    {
+        if (!File.Exists(GoldCopyPath))
+        {
+            Assert.Inconclusive($"Gold copy not found: {GoldCopyPath}");
+            return;
+        }
+
+        var entries = TerfReader.Read(GoldCopyPath);
+
+        // Gold copy should have 113 entries based on prior analysis
+        Assert.AreEqual(113, entries.Count,
+            "Gold copy GAMEDATA.dat should have exactly 113 entries");
+
+        Console.WriteLine($"Gold copy verified: {entries.Count} entries");
+    }
+
+    #endregion
 }

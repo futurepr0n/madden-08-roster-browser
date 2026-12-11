@@ -1,4 +1,6 @@
-﻿namespace Madden08.API.Domain;
+﻿using System.Text.Json.Serialization;
+
+namespace Madden08.API.Domain;
 
 /// <summary>
 /// The <c>PlayerSalary</c> class represents a single year salary for a player.
@@ -6,6 +8,7 @@
 /// <param name="Year">The salary year.</param>
 /// <param name="Salary">The player salary.</param>
 /// <param name="Bonus">The player bonus.</param>
+[method: JsonConstructor]
 public record PlayerSalary(int Year, int Salary, int Bonus)
 {
     /// <summary>

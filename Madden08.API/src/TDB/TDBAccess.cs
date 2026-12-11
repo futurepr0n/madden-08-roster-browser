@@ -40,4 +40,16 @@ internal class TDBAccess
     
     [DllImport("tdbaccess.dll", SetLastError = true)]
     public static extern int TDBDatabaseGetTableCount(int handle);
+
+    [DllImport("tdbaccess.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern int TDBTableRecordAdd(int handle, string tableName, bool allowExpand);
+
+    [DllImport("tdbaccess.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool TDBTableRecordRemove(int handle, string tableName, int recordIndex);
+
+    [DllImport("tdbaccess.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool TDBTableRecordChangeDeleted(int handle, string tableName, int recordIndex, bool deleted);
+
+    [DllImport("tdbaccess.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    public static extern bool TDBTableRecordDeleted(int handle, string tableName, int recordIndex);
 }

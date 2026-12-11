@@ -41,7 +41,10 @@ public class DatFileExplorer
         return results;
     }
 
-    private FileEntryResult ParseEntry(byte[] data, int index)
+    /// <summary>
+    /// Parse a single entry's raw bytes, detecting format (DDS/FSH/MMAP) and converting to PNG.
+    /// </summary>
+    public FileEntryResult ParseEntry(byte[] data, int index)
     {
         var ddsResult = DDSReader.Parse(data);
         if (ddsResult.IsValid && ddsResult.Image != null)

@@ -30,6 +30,7 @@ public class MaddenAPI : IDisposable
     private List<Stadium>? _stadiums;
     private List<Player>? _players;
     private List<Coach>? _coaches;
+    private List<DepthChartEntry>? _depthChart;
 
     private MaddenAPI(string fileName, int handle)
     {
@@ -144,6 +145,40 @@ public class MaddenAPI : IDisposable
     /// <param name="players">The players to update.</param>
     /// <returns>The updated list of players.</returns>
     public List<Player> Update(List<Player> players) => this._players = SaveTable(Tables.Players, players, _players);
+
+    /// <summary>The depth chart entries in the file.</summary>
+    public List<DepthChartEntry> DepthChart => this._depthChart ??= LoadDepthChart();
+
+    /// <summary>
+    /// Update a depth chart entry in the file.
+    /// </summary>
+    /// <param name="entry">The entry to update.</param>
+    /// <returns>The updated list of depth chart entries.</returns>
+    public List<DepthChartEntry> Update(DepthChartEntry entry) => this._depthChart = SaveTable(Tables.DepthChart, entry, _depthChart);
+
+    /// <summary>
+    /// Update multiple depth chart entries in the file.
+    /// </summary>
+    /// <param name="entries">The entries to update.</param>
+    /// <returns>The updated list of depth chart entries.</returns>
+    public List<DepthChartEntry> Update(List<DepthChartEntry> entries) => this._depthChart = SaveTable(Tables.DepthChart, entries, _depthChart);
+
+    /// <summary>
+    /// Loads the depth chart table if it exists, or returns empty list.
+    /// Some roster files may not have the DCHT table.
+    /// </summary>
+    private List<DepthChartEntry> LoadDepthChart()
+    {
+        try
+        {
+            return LoadTable(Tables.DepthChart);
+        }
+        catch
+        {
+            // DCHT table may not exist in all roster files
+            return new List<DepthChartEntry>();
+        }
+    }
 
     /// <summary>
     /// Close the Madden file.  This needs to be done to ensure any locks are released.
@@ -312,6 +347,108 @@ public class MaddenAPI : IDisposable
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// Sets an integer field value in a table record.
+    /// </summary>
+    /// <param name="tableName">The 4-character table name (e.g. "ARTL").</param>
+    /// <param name="fieldName">The field name within the table.</param>
+    /// <param name="recordIndex">The record index (0-based).</param>
+    /// <param name="value">The new value to set.</param>
+    /// <returns>True if successful.</returns>
+    public bool SetFieldValue(string tableName, string fieldName, int recordIndex, int value)
+    {
+        if (_handle < 0) throw new InvalidOperationException("File has not been opened.");
+        return TDBAccess.TDBFieldSetValueAsInteger(_handle, tableName, fieldName, recordIndex, value);
+    }
+
+    /// <summary>
+    /// Gets an integer field value from a table record.
+    /// </summary>
+    public int GetFieldValue(string tableName, string fieldName, int recordIndex)
+    {
+        if (_handle < 0) throw new InvalidOperationException("File has not been opened.");
+        return TDBAccess.TDBFieldGetValueAsInteger(_handle, tableName, fieldName, recordIndex);
+    }
+
+    /// <summary>
+    /// Sets a string field value in a table record.
+    /// </summary>
+    /// <param name="tableName">The 4-character table name (e.g. "PLAY").</param>
+    /// <param name="fieldName">The field name within the table.</param>
+    /// <param name="recordIndex">The record index (0-based).</param>
+    /// <param name="value">The new string value to set.</param>
+    /// <returns>True if successful.</returns>
+    public bool SetFieldValue(string tableName, string fieldName, int recordIndex, string value)
+    {
+        if (_handle < 0) throw new InvalidOperationException("File has not been opened.");
+        return TDBAccess.TDBFieldSetValueAsString(_handle, tableName, fieldName, recordIndex, value);
+    }
+
+    /// <summary>
+    /// Gets a string field value from a table record.
+    /// </summary>
+    public string GetStringFieldValue(string tableName, string fieldName, int recordIndex, int bufferSize = 256)
+    {
+        if (_handle < 0) throw new InvalidOperationException("File has not been opened.");
+        string buffer = new(' ', bufferSize);
+        if (TDBAccess.TDBFieldGetValueAsString(_handle, tableName, fieldName, recordIndex, ref buffer))
+        {
+            return buffer.Trim();
+        }
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// Gets field metadata for all fields in a table.
+    /// </summary>
+    /// <param name="tableName">The 4-character table name.</param>
+    /// <returns>List of field schemas with name, type, and size.</returns>
+    public List<Domain.TableExplorer.FieldSchema> GetFieldSchemas(string tableName)
+    {
+        if (_handle < 0) throw new InvalidOperationException("File has not been opened.");
+
+        var props = GetTable(tableName);
+        var fields = new List<Domain.TableExplorer.FieldSchema>();
+
+        for (int i = 0; i < props.FieldCount; i++)
+        {
+            FieldProperties fieldProp = new();
+            if (TDBAccess.TDBFieldGetProperties(_handle, tableName, i, ref fieldProp))
+            {
+                fields.Add(new Domain.TableExplorer.FieldSchema(
+                    fieldProp.Name,
+                    fieldProp.FieldType.ToString(),
+                    fieldProp.Size
+                ));
+            }
+        }
+        return fields;
+    }
+
+    /// <summary>
+    /// Gets the record count for a table.
+    /// </summary>
+    public int GetRecordCount(string tableName)
+    {
+        if (_handle < 0) throw new InvalidOperationException("File has not been opened.");
+        var props = GetTable(tableName);
+        return props.RecordCount;
+    }
+
+    /// <summary>
+    /// Adds a new record to a table and returns its index.
+    /// </summary>
+    /// <param name="tableName">The 4-character table name (e.g. "ARTL").</param>
+    /// <param name="allowExpand">Whether to allow the table to expand if full.</param>
+    /// <returns>The index of the newly added record.</returns>
+    public int AddRecord(string tableName, bool allowExpand = true)
+    {
+        if (_handle < 0) throw new InvalidOperationException("File has not been opened.");
+        int newIndex = TDBAccess.TDBTableRecordAdd(_handle, tableName, allowExpand);
+        if (newIndex < 0) throw new InvalidOperationException($"Failed to add record to table {tableName}");
+        return newIndex;
     }
 
     /// <summary>
