@@ -15,8 +15,36 @@ public record CatalogEntry(string Name, bool IsOffense, int Bgid, int EntryIndex
 ///   (offense) / CDID (defense), as the game's PlaySelect_GetFormationIndex (GC 0x8040A4A8) queries it.
 ///   Coaches come from a roster file if given, else DB_TEMPLATES entry 5 (the built-in roster).
 /// </summary>
+/// <summary>
+/// Serializes tdbaccess.dll use from the playbook code paths added for the in-game pipeline
+/// (the dll isn't thread-safe; see the repo CLAUDE.md).
+/// </summary>
+public static class TdbGate
+{
+    public static readonly object Lock = new();
+}
+
 public static class PlaybookCatalog
 {
+    static readonly object CacheLock = new();
+    static (string Path, DateTime Stamp, string? Roster, List<CatalogEntry>? Value)? _cache;
+
+    /// <summary>Load, reusing the previous result while DB_TEMPLATES (and the roster) are unchanged.</summary>
+    public static List<CatalogEntry>? LoadCached(string dbTemplatesPath, string? rosterPath = null)
+    {
+        if (!File.Exists(dbTemplatesPath)) return null;
+        var stamp = File.GetLastWriteTimeUtc(dbTemplatesPath);
+        if (rosterPath != null && File.Exists(rosterPath)) stamp = stamp.AddTicks(File.GetLastWriteTimeUtc(rosterPath).Ticks % TimeSpan.TicksPerDay);
+        lock (CacheLock)
+        {
+            if (_cache is { } c && c.Path == dbTemplatesPath && c.Stamp == stamp && c.Roster == rosterPath)
+                return c.Value;
+            var value = Load(dbTemplatesPath, rosterPath);
+            _cache = (dbTemplatesPath, stamp, rosterPath, value);
+            return value;
+        }
+    }
+
     public const int OffenseEntryOffset = 40;
 
     public static int EntryFor(int bgid, bool offense) => offense ? bgid + OffenseEntryOffset : bgid;
@@ -70,8 +98,9 @@ public static class PlaybookCatalog
                 })
                 .ToList();
         }
-        catch
+        catch (Exception ex)
         {
+            Console.WriteLine($"[PlaybookCatalog] could not read {dbTemplatesPath}: {ex.Message}");
             return null;
         }
     }
@@ -90,8 +119,11 @@ public static class PlaybookCatalog
         File.WriteAllBytes(tmp, tdb);
         try
         {
-            using var api = MaddenAPI.Open(tmp);
-            try { return api.GetTableRecords(table); } catch { return null; }
+            lock (TdbGate.Lock)
+            {
+                using var api = MaddenAPI.Open(tmp);
+                try { return api.GetTableRecords(table); } catch { return null; }
+            }
         }
         finally { try { File.Delete(tmp); } catch { } }
     }

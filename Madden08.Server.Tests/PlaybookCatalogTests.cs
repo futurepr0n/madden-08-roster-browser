@@ -49,4 +49,23 @@ public class PlaybookCatalogTests
         Assert.AreEqual(58, det.EntryIndex);
         Assert.IsTrue(det.HeadCoaches.Any(c => c.Contains("Ben Johnson")), string.Join(", ", det.HeadCoaches));
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void LoadCached_ReusesUntilFileChanges()
+    {
+        var dbt = Dbt();
+        if (dbt == null) { Assert.Inconclusive("MADDEN_DBT not set"); return; }
+        var copy = Path.Combine(Path.GetTempPath(), $"dbt_{Guid.NewGuid():N}.dat");
+        File.Copy(dbt, copy);
+        try
+        {
+            var a = PlaybookCatalog.LoadCached(copy);
+            var b = PlaybookCatalog.LoadCached(copy);
+            Assert.IsNotNull(a);
+            Assert.AreSame(a, b, "second call served from cache");
+            File.SetLastWriteTimeUtc(copy, DateTime.UtcNow.AddMinutes(1));
+            Assert.AreNotSame(a, PlaybookCatalog.LoadCached(copy), "reloaded after the file changed");
+        }
+        finally { File.Delete(copy); }
+    }
 }

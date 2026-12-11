@@ -502,14 +502,34 @@ public class PlaybookService
             return new InstallResult { Success = false, Target = target, Error = $"Folder not found: {dir}" };
         if (Path.GetFullPath(source).Equals(Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
             return new InstallResult { Success = false, Target = target, Error = "The open file already is the game's GAMEDATA.dat; nothing to install." };
+        string tmp = target + ".installing";
         string? backup = null;
-        if (File.Exists(target))
+        try
         {
-            backup = target + $".before_install_{DateTime.Now:yyyyMMdd_HHmmss}";
-            File.Copy(target, backup);
+            File.Copy(source, tmp, true);                       // stage next to the target (same volume)
+            if (File.Exists(target))
+            {
+                backup = target + $".before_install_{DateTime.Now:yyyyMMdd_HHmmss}";
+                for (int n = 2; File.Exists(backup); n++)
+                    backup = target + $".before_install_{DateTime.Now:yyyyMMdd_HHmmss}_{n}";
+                File.Copy(target, backup);
+                File.Replace(tmp, target, null);                // atomic swap: the target is never half-written
+            }
+            else
+            {
+                File.Move(tmp, target);
+            }
+            return new InstallResult { Success = true, Target = target, BackupPath = backup };
         }
-        File.Copy(source, target, true);
-        return new InstallResult { Success = true, Target = target, BackupPath = backup };
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+            return new InstallResult
+            {
+                Success = false, Target = target, BackupPath = backup,
+                Error = $"Could not install to {target}: {ex.Message}" + (backup != null ? $" (your previous file is backed up as {Path.GetFileName(backup)})" : "")
+            };
+        }
     }
 
     public string? SavePlaygroundToOriginal()
@@ -564,7 +584,7 @@ public class PlaybookService
     /// </summary>
     public List<PlaybookInfo> GetAvailablePlaybooks()
     {
-        var catalog = Playbook.PlaybookCatalog.Load(DefaultDbTemplatesPath);
+        var catalog = Playbook.PlaybookCatalog.LoadCached(DefaultDbTemplatesPath);
         if (catalog != null)
             return catalog.Select(c => new PlaybookInfo
             {
@@ -1271,6 +1291,11 @@ public class PlaybookService
     /// </summary>
     internal static (int updated, int setg, string? error) UpdateSetPositionsInDb(string dbPath, int setlId, List<SlotPositionUpdate> positions)
     {
+        lock (Playbook.TdbGate.Lock) return UpdateSetPositionsInDbUnlocked(dbPath, setlId, positions);
+    }
+
+    static (int updated, int setg, string? error) UpdateSetPositionsInDbUnlocked(string dbPath, int setlId, List<SlotPositionUpdate> positions)
+    {
         int updated = 0, setg = 0;
         using var api = MaddenAPI.Open(dbPath);
         bool offense = IsOffensiveFormation(api, setlId);
@@ -1319,6 +1344,11 @@ public class PlaybookService
     }
 
     internal static List<FormationFamilyInfo> GetFormationSetsFromDb(string dbPath)
+    {
+        lock (Playbook.TdbGate.Lock) return GetFormationSetsFromDbUnlocked(dbPath);
+    }
+
+    static List<FormationFamilyInfo> GetFormationSetsFromDbUnlocked(string dbPath)
     {
         using var api = MaddenAPI.Open(dbPath);
         int I(Dictionary<string, object> r, string f) => Convert.ToInt32(r.GetValueOrDefault(f, -1));

@@ -51,4 +51,32 @@ public class InstallTests
         StringAssert.EndsWith(PlaybookService.DefaultGameDataTarget, Path.Combine("Madden NFL 08", "GAMEDATA.dat"));
         StringAssert.StartsWith(PlaybookService.DefaultGameDataTarget, Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
     }
+
+    [TestMethod]
+    public void InstallFile_ReadOnlyTarget_ReturnsErrorNotException()
+    {
+        var d = TempDir(); var src = Path.Combine(d, "edited.dat"); var target = Path.Combine(d, "GAMEDATA.dat");
+        File.WriteAllText(src, "NEW"); File.WriteAllText(target, "OLD");
+        File.SetAttributes(target, FileAttributes.ReadOnly);
+        try
+        {
+            var r = PlaybookService.InstallFile(src, target, () => false);
+            Assert.IsFalse(r.Success);
+            Assert.IsNotNull(r.Error);
+            Assert.AreEqual("OLD", File.ReadAllText(target), "target intact");
+        }
+        finally { File.SetAttributes(target, FileAttributes.Normal); }
+    }
+
+    [TestMethod]
+    public void InstallFile_TwiceQuickly_KeepsBothBackups()
+    {
+        var d = TempDir(); var src = Path.Combine(d, "edited.dat"); var target = Path.Combine(d, "GAMEDATA.dat");
+        File.WriteAllText(src, "NEW"); File.WriteAllText(target, "OLD");
+        var a = PlaybookService.InstallFile(src, target, () => false);
+        var b = PlaybookService.InstallFile(src, target, () => false);
+        Assert.IsTrue(a.Success && b.Success, a.Error + b.Error);
+        Assert.AreNotEqual(a.BackupPath, b.BackupPath);
+        Assert.IsFalse(File.Exists(target + ".installing"), "temp file cleaned up");
+    }
 }

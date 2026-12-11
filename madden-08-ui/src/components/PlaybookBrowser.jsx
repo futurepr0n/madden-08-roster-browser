@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { PlayDiagram, PlayDiagramGrid, EmptyPlayDiagram, FIELD_STYLES } from './PlayDiagram';
 import { RouteSelectorPanel } from './RouteSelector';
 import { PlayRosterTable } from './PlayRosterTable';
@@ -84,6 +84,9 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
     // Playbooks as the game lists them (DB_TEMPLATES PLAB): { name, type, entryIndex, bgid, headCoaches }
     const [catalog, setCatalog] = useState([]);
     const [selectedPlaybookEntry, setSelectedPlaybookEntry] = useState(null);
+    // The GAMEDATA entry whose data is on screen; saves go here, never to a recomputed picker value.
+    const [loadedEntryIndex, setLoadedEntryIndex] = useState(null);
+    const loadRequestRef = useRef(0);
     const [playbookType, setPlaybookType] = useState('offensive');
 
     // Playbook data
@@ -518,7 +521,11 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
     };
 
     const loadTeamPlaybook = async (teamIndex, type, retryCount = 0) => {
+        const requestId = ++loadRequestRef.current;      // newer loads make older responses stale
+        const entryToLoad = selectedPlaybookEntry;
         setLoading(true);
+        setLoadedEntryIndex(null);
+        setPendingRouteChanges(new Map());               // pending edits belong to the previous playbook
         setError(null);
         setPlaybookData(null);
         setPlays([]);
@@ -527,9 +534,10 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
         setSelectedPlay(null);
 
         try {
-            const data = selectedPlaybookEntry !== null
-                ? await playbookApi.getPlaybookByEntry(selectedPlaybookEntry)
+            const data = entryToLoad !== null
+                ? await playbookApi.getPlaybookByEntry(entryToLoad)
                 : await playbookApi.getTeamPlaybook(teamIndex, type);
+            if (requestId !== loadRequestRef.current) return;   // a newer load started; ignore this one
 
             if (!data.isValid) {
                 // Auto-retry once on "Failed to open" errors (transient tdbaccess.dll issue)
@@ -544,6 +552,7 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                 return;
             }
 
+            setLoadedEntryIndex(data.entryIndex ?? entryToLoad ?? (type === 'offensive' ? teamIndex + 40 : teamIndex));
             processPlaybookData(data);
 
         } catch (err) {
@@ -645,18 +654,11 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
         if (sourceMode === 'terf' && selectedEntry) {
             return selectedEntry.index;
         }
-        if (sourceMode === 'gamedata' && selectedPlaybookEntry !== null) {
-            return selectedPlaybookEntry;
-        }
-        if (sourceMode === 'gamedata' && selectedTeam !== null) {
-            // Fallback (verified in game): offensive playbook id + 40, defensive id
-            return playbookType === 'offensive' ? selectedTeam + 40 : selectedTeam;
+        if (sourceMode === 'gamedata') {
+            return loadedEntryIndex;   // only ever the entry actually loaded (null while loading)
         }
         return null;
-    }, [sourceMode, selectedEntry, selectedTeam, playbookType, selectedPlaybookEntry]);
-
-    // A playbook belongs to one side; switching Offense/Defense clears the choice.
-    useEffect(() => { setSelectedPlaybookEntry(null); }, [playbookType]);
+    }, [sourceMode, selectedEntry, loadedEntryIndex]);
 
     const catalogForType = useMemo(
         () => catalog.filter(p => (p.type || '').toLowerCase().startsWith(playbookType === 'offensive' ? 'off' : 'def')),
@@ -1212,7 +1214,7 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                             <label style={{ fontWeight: '500' }}>Type:</label>
                             <select
                                 value={playbookType}
-                                onChange={(e) => setPlaybookType(e.target.value)}
+                                onChange={(e) => { setSelectedPlaybookEntry(null); setPlaybookType(e.target.value); }}
                                 disabled={!gameDataAvailable || selectedTeam === null}
                                 style={{
                                     padding: '0.5rem',
