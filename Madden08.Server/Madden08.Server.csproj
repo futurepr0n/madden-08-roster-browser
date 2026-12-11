@@ -16,4 +16,7 @@
     <ProjectReference Include="..\Madden08.API\Madden08.API.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Madden08.Server.Tests" />
+  </ItemGroup>
 </Project>

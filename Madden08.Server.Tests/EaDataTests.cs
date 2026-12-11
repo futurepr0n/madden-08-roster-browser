@@ -63,4 +63,44 @@ public class EaDataTests
         }
         finally { try { File.Delete(tmp); } catch { } }
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void UpdateFormation_ShiftsAllVariants()
+    {
+        var src = E40Path();
+        if (src == null) { Assert.Inconclusive("MADDEN_E40 not set"); return; }
+        var tmp = TempCopy(src);
+        try
+        {
+            int setpIndex, setpId, artx0, fmtx0;
+            Dictionary<int, float> before;
+            using (var api = MaddenAPI.Open(tmp))
+            {
+                var setp = api.GetTableRecords("SETP");
+                var setg = api.GetTableRecords("SETG");
+                var groups = setg.Select((r, i) => (Setp: I(r, "SETP"), Index: i))
+                                 .GroupBy(t => t.Setp).ToDictionary(g => g.Key, g => g.Select(t => t.Index).ToList());
+                setpIndex = Enumerable.Range(0, setp.Count).First(i => groups.TryGetValue(I(setp[i], "SETP"), out var g) && g.Count >= 2);
+                setpId = I(setp[setpIndex], "SETP");
+                artx0 = I(setp[setpIndex], "artx");
+                fmtx0 = I(setp[setpIndex], "fmtx");
+                before = groups[setpId].ToDictionary(i => i, i => BitConverter.Int32BitsToSingle(I(setg[i], "x___")));
+
+                int changed = Madden08.Server.Services.PlaybookService.ApplyFormationDelta(api, setpIndex, artx0 + 10, I(setp[setpIndex], "arty"));
+                Assert.AreEqual(before.Count, changed);
+                api.CompactAndSave();
+            }
+            using (var api = MaddenAPI.Open(tmp))
+            {
+                Assert.AreEqual(artx0 + 10, api.GetFieldValue("SETP", "artx", setpIndex));
+                Assert.AreEqual(fmtx0 + 22, api.GetFieldValue("SETP", "fmtx", setpIndex));
+                foreach (var (i, x0) in before)
+                {
+                    float x1 = BitConverter.Int32BitsToSingle(api.GetFieldValue("SETG", "x___", i));
+                    Assert.AreEqual(x0 + 1.85f, x1, 1e-3, $"SETG row {i}");
+                }
+            }
+        }
+        finally { try { File.Delete(tmp); } catch { } }
+    }
 }

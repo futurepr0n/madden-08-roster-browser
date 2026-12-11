@@ -1175,7 +1175,7 @@ public class PlaybookService
             var tempFile = Path.Combine(_tempDir, $"formation_pos_{entryIndex}_{DateTime.Now.Ticks}.db");
             File.WriteAllBytes(tempFile, entry.Data);
 
-            int updatedCount = 0;
+            int updatedCount = 0, setgCount = 0;
             try
             {
                 using var api = MaddenAPI.Open(tempFile);
@@ -1210,8 +1210,7 @@ public class PlaybookService
                     var posUpdate = positions.FirstOrDefault(p => p.Slot == slot);
                     if (posUpdate != null)
                     {
-                        api.SetFieldValue("SETP", "artx", i, posUpdate.X);
-                        api.SetFieldValue("SETP", "arty", i, posUpdate.Y);
+                        setgCount += ApplyFormationDelta(api, i, posUpdate.X, posUpdate.Y);
                         updatedCount++;
                     }
                 }
@@ -1228,7 +1227,7 @@ public class PlaybookService
                 return new PlaybookOperationResult
                 {
                     Success = true,
-                    Message = $"Updated {updatedCount} slot position(s) for formation {formationId}"
+                    Message = $"Updated {updatedCount} slot position(s) for formation {formationId} ({setgCount} on-field position row(s))"
                 };
             }
             finally
@@ -1718,6 +1717,43 @@ public class PlaybookService
     ///   code=255 (terminator):         all zeros
     /// Run plays use code=47 for ball carrier movement; code=19 is for pass receivers only.
     /// </summary>
+    /// <summary>
+    /// Moves one formation slot (SETP row) to a new diagram position and carries the move into
+    /// the game's other position sets: SETP fmtx/fmty and every SETG variant row (on-field yards).
+    /// Returns the number of SETG rows changed.
+    /// </summary>
+    internal static int ApplyFormationDelta(MaddenAPI api, int setpIndex, int newArtX, int newArtY)
+    {
+        int dx = newArtX - api.GetFieldValue("SETP", "artx", setpIndex);
+        int dy = newArtY - api.GetFieldValue("SETP", "arty", setpIndex);
+        if (dx == 0 && dy == 0) return 0;
+
+        api.SetFieldValue("SETP", "artx", setpIndex, newArtX);
+        api.SetFieldValue("SETP", "arty", setpIndex, newArtY);
+        api.SetFieldValue("SETP", "fmtx", setpIndex,
+            Playbook.FormationShift.ShiftFmt(api.GetFieldValue("SETP", "fmtx", setpIndex), dx, Playbook.FormationShift.FmtPerArtX));
+        api.SetFieldValue("SETP", "fmty", setpIndex,
+            Playbook.FormationShift.ShiftFmt(api.GetFieldValue("SETP", "fmty", setpIndex), dy, Playbook.FormationShift.FmtPerArtY));
+
+        int setpId = api.GetFieldValue("SETP", "SETP", setpIndex);
+        int changed = 0;
+        List<Dictionary<string, object>> setg;
+        try { setg = api.GetTableRecords("SETG"); } catch { return 0; }
+        for (int g = 0; g < setg.Count; g++)
+        {
+            if (Convert.ToInt32(setg[g].GetValueOrDefault("SETP", -1)) != setpId) continue;
+            var (x, y, fx, fy) = Playbook.FormationShift.ShiftSetg(
+                api.GetFieldValue("SETG", "x___", g), api.GetFieldValue("SETG", "y___", g),
+                api.GetFieldValue("SETG", "fx__", g), api.GetFieldValue("SETG", "fy__", g), dx, dy);
+            api.SetFieldValue("SETG", "x___", g, x);
+            api.SetFieldValue("SETG", "y___", g, y);
+            api.SetFieldValue("SETG", "fx__", g, fx);
+            api.SetFieldValue("SETG", "fy__", g, fy);
+            changed++;
+        }
+        return changed;
+    }
+
     /// <summary>
     /// Number of leading pre-snap steps (codes 52, 27) in a PSAL script that UpdateRoutes keeps.
     /// </summary>
