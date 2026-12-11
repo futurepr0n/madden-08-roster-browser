@@ -107,4 +107,33 @@ public class EaDataTests
         }
         finally { try { File.Delete(tmp); } catch { } }
     }
+
+    [TestMethod, TestCategory("Data")]
+    public void UpdateSetPositions_MovesSlotInThatSetOnly()
+    {
+        var src = E40Path();
+        if (src == null) { Assert.Inconclusive("MADDEN_E40 not set"); return; }
+        var tmp = TempCopy(src);
+        try
+        {
+            int setl, idx, artx0, arty0, otherIdx, otherArtx;
+            using (var api = MaddenAPI.Open(tmp))
+            {
+                var setp = api.GetTableRecords("SETP");
+                idx = Enumerable.Range(0, setp.Count).First(i => I(setp[i], "tabo") == 2);
+                setl = I(setp[idx], "SETL"); artx0 = I(setp[idx], "artx"); arty0 = I(setp[idx], "arty");
+                otherIdx = Enumerable.Range(0, setp.Count).First(i => I(setp[i], "SETL") != setl && I(setp[i], "tabo") == 2);
+                otherArtx = I(setp[otherIdx], "artx");
+            }
+            var r = Madden08.Server.Services.PlaybookService.UpdateSetPositionsInDb(tmp, setl,
+                [new Madden08.Server.Services.SlotPositionUpdate { Slot = 1, X = artx0 + 20, Y = arty0 }]);
+            Assert.AreEqual(1, r.updated);
+            using (var api = MaddenAPI.Open(tmp))
+            {
+                Assert.AreEqual(artx0 + 20, api.GetFieldValue("SETP", "artx", idx));
+                Assert.AreEqual(otherArtx, api.GetFieldValue("SETP", "artx", otherIdx), "other sets untouched");
+            }
+        }
+        finally { try { File.Delete(tmp); } catch { } }
+    }
 }
