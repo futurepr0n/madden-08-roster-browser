@@ -16,6 +16,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Madden08.API.Tests", "Madde
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Madden08.Server", "Madden08.Server\Madden08.Server.csproj", "{0A9863F1-9C69-43A2-A390-5F442184722C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Madden08.Server.Tests", "Madden08.Server.Tests\Madden08.Server.Tests.csproj", "{23ABE4BE-588B-4F97-A3D8-CA89508464C4}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -62,6 +64,18 @@ Global
 		{0A9863F1-9C69-43A2-A390-5F442184722C}.Release|x64.Build.0 = Release|Any CPU
 		{0A9863F1-9C69-43A2-A390-5F442184722C}.Release|x86.ActiveCfg = Release|Any CPU
 		{0A9863F1-9C69-43A2-A390-5F442184722C}.Release|x86.Build.0 = Release|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Debug|x64.Build.0 = Debug|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Debug|x86.Build.0 = Debug|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Release|x64.ActiveCfg = Release|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Release|x64.Build.0 = Release|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Release|x86.ActiveCfg = Release|Any CPU
+		{23ABE4BE-588B-4F97-A3D8-CA89508464C4}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

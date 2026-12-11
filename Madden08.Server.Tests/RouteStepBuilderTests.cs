@@ -1,0 +1,66 @@
+using Madden08.Server.Services;
+using Madden08.Server.Services.Playbook;
+
+namespace Madden08.Server.Tests;
+
+[TestClass]
+public class RouteStepBuilderTests
+{
+    static RoutePoint P(int x, int y, int c) => new() { XOffset = x, YOffset = y, Command = c };
+
+    [TestMethod]
+    public void Angle_Cardinals()
+    {
+        Assert.AreEqual(32, RouteStepBuilder.Angle(0, -20));  // downfield
+        Assert.AreEqual(0, RouteStepBuilder.Angle(20, 0));    // right
+        Assert.AreEqual(64, RouteStepBuilder.Angle(-20, 0));  // left
+        Assert.AreEqual(96, RouteStepBuilder.Angle(0, 20));   // back (no clamp)
+    }
+
+    [TestMethod]
+    public void Angle_BackRight_WrapsInto97To127()
+    {
+        var a = RouteStepBuilder.Angle(5, 20);
+        Assert.IsTrue(a > 96 && a <= 127, $"{a}");
+    }
+
+    [TestMethod]
+    public void Distance_ScaleAndClamp()
+    {
+        Assert.AreEqual(50, RouteStepBuilder.Distance(0, -20));
+        Assert.AreEqual(255, RouteStepBuilder.Distance(0, -200));
+        Assert.AreEqual(1, RouteStepBuilder.Distance(0, 0));
+    }
+
+    [TestMethod]
+    public void OutLeft_SecondLegIsDifferenceFromFirstPoint()
+    {
+        var s = RouteStepBuilder.Build(new[] { P(0, -20, 19), P(-30, -20, 19) }, false);
+        CollectionAssert.AreEqual(new[] { 19, 19, 21, 255 }, s.Select(x => x.Code).ToArray());
+        Assert.AreEqual(32, s[0].Val2); Assert.AreEqual(50, s[0].Val1);
+        Assert.AreEqual(64, s[1].Val2); Assert.AreEqual(75, s[1].Val1);
+    }
+
+    [TestMethod]
+    public void Cut_UsesLegDirection()
+    {
+        // second point is right of origin but LEFT of the first point
+        var s = RouteStepBuilder.Build(new[] { P(10, -20, 19), P(5, -25, 20) }, false);
+        Assert.AreEqual(20, s[1].Code);
+        Assert.AreEqual(2, s[1].Val1);
+    }
+
+    [TestMethod]
+    public void RepeatedPoint_IsSkipped_TrailerKept()
+    {
+        var s = RouteStepBuilder.Build(new[] { P(0, -10, 19), P(0, -10, 19) }, false);
+        CollectionAssert.AreEqual(new[] { 19, 21, 255 }, s.Select(x => x.Code).ToArray());
+    }
+
+    [TestMethod]
+    public void RunPlay_UsesCode47AndHoldTrailer()
+    {
+        var s = RouteStepBuilder.Build(new[] { P(-10, -5, 47) }, true);
+        CollectionAssert.AreEqual(new[] { 47, 33, 255 }, s.Select(x => x.Code).ToArray());
+    }
+}

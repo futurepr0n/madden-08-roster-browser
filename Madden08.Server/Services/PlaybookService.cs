@@ -1695,74 +1695,7 @@ public class PlaybookService
     /// Run plays use code=47 for ball carrier movement; code=19 is for pass receivers only.
     /// </summary>
     private static List<PsalStep> DeriveExecutionSteps(List<RoutePoint> routePoints, bool isRunPlay = false)
-    {
-        var steps = new List<PsalStep>();
-        int moveCode = isRunPlay ? 47 : 19; // code 47 = rush/carry, code 19 = receiver route
-
-        for (int i = 0; i < routePoints.Count; i++)
-        {
-            var pt = routePoints[i];
-
-            if (pt.Command == 19 || (isRunPlay && pt.Command == 47)) // Route/rush move
-            {
-                // Convert XOffset/YOffset to PSAL distance and angle
-                // Distance scaling: varies ~2.0-2.7x in real data, not a fixed ratio.
-                // Using 2.5x as a reasonable approximation.
-                double dist = Math.Sqrt(pt.XOffset * pt.XOffset + pt.YOffset * pt.YOffset);
-                int psalDistance = Math.Clamp((int)(dist * 2.5), 1, 240);
-
-                // Angle: 0=hard RIGHT, 32=straight downfield, 64=hard LEFT
-                // (Verified: ARTL x=+33 pairs with angle=0; ARTL x=-32 pairs with angle=64)
-                int psalAngle = 32; // default straight
-                if (pt.XOffset != 0 || pt.YOffset != 0)
-                {
-                    double radians = Math.Atan2(pt.XOffset, -pt.YOffset);
-                    psalAngle = (int)(32 - radians * 32.0 / (Math.PI / 2.0));
-                    psalAngle = Math.Clamp(psalAngle, 0, 64);
-                }
-
-                steps.Add(new PsalStep { Code = moveCode, Val1 = psalDistance, Val2 = psalAngle, Val3 = 254 });
-            }
-            else if (pt.Command == 20) // Cut/break
-            {
-                // Determine break direction from the cut's XOffset
-                // Verified: val1=1 pairs with rightward ARTL X, val1=2 pairs with leftward ARTL X
-                int direction = pt.XOffset >= 0 ? 1 : 2; // 1=right, 2=left
-                int sharpness = 1; // sharp cut
-
-                steps.Add(new PsalStep { Code = 20, Val1 = direction, Val2 = sharpness, Val3 = 0 });
-
-                // After a cut, add the continuation run in the cut direction
-                double dist = Math.Sqrt(pt.XOffset * pt.XOffset + pt.YOffset * pt.YOffset);
-                int psalDistance = Math.Clamp((int)(dist * 2.5), 1, 240);
-
-                int psalAngle = 32;
-                if (pt.XOffset != 0 || pt.YOffset != 0)
-                {
-                    double radians = Math.Atan2(pt.XOffset, -pt.YOffset);
-                    psalAngle = (int)(32 - radians * 32.0 / (Math.PI / 2.0));
-                    psalAngle = Math.Clamp(psalAngle, 0, 64);
-                }
-
-                steps.Add(new PsalStep { Code = moveCode, Val1 = psalDistance, Val2 = psalAngle, Val3 = 254 });
-            }
-        }
-
-        if (isRunPlay)
-        {
-            // Run plays: finish with block/hold + terminator (no "look for ball")
-            steps.Add(new PsalStep { Code = 33, Val1 = 0, Val2 = 0, Val3 = 0 });
-            steps.Add(new PsalStep { Code = 255, Val1 = 0, Val2 = 0, Val3 = 0 });
-        }
-        else
-        {
-            // Pass plays: finish with look-for-ball + terminator
-            steps.Add(new PsalStep { Code = 21, Val1 = 0, Val2 = 0, Val3 = 0 });
-            steps.Add(new PsalStep { Code = 255, Val1 = 0, Val2 = 0, Val3 = 0 });
-        }
-
-        return steps;
-    }
+        => Playbook.RouteStepBuilder.Build(routePoints, isRunPlay);
 
     /// <summary>
     /// Copies all fields from one record to another within a table (for cloning shared records).
