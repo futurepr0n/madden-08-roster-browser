@@ -496,7 +496,7 @@ public class PlaybookController : ControllerBase
         // Defensive playbooks: entries 0-31 (with many corrupted/empty entries)
         int entryIndex = type.ToLowerInvariant() switch
         {
-            "offensive" or "offense" or "off" => teamIndex + 48,  // Changed from +40 to +48
+            "offensive" or "offense" or "off" => teamIndex + Madden08.Server.Services.Playbook.PlaybookCatalog.OffenseEntryOffset,  // verified in game: offense = id + 40
             "defensive" or "defense" or "def" => teamIndex,
             _ => -1
         };

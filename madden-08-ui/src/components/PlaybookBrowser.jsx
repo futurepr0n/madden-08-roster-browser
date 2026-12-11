@@ -81,6 +81,9 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
 
     // Team/playbook selection (for gamedata mode)
     const [selectedTeam, setSelectedTeam] = useState(null);
+    // Playbooks as the game lists them (DB_TEMPLATES PLAB): { name, type, entryIndex, bgid, headCoaches }
+    const [catalog, setCatalog] = useState([]);
+    const [selectedPlaybookEntry, setSelectedPlaybookEntry] = useState(null);
     const [playbookType, setPlaybookType] = useState('offensive');
 
     // Playbook data
@@ -216,6 +219,7 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                 hasSessionCopy: status.hasSessionCopy || false
             });
             setQuickBmsAvailable(status.quickBmsAvailable || false);
+            setCatalog(status.playbooks || []);
         } catch (err) {
             console.log('GAMEDATA.dat check failed:', err.message);
             setGameDataAvailable(false);
@@ -234,10 +238,10 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
 
     // Load playbook when team or type changes (gamedata mode)
     useEffect(() => {
-        if (sourceMode === 'gamedata' && selectedTeam !== null) {
+        if (sourceMode === 'gamedata' && (selectedTeam !== null || selectedPlaybookEntry !== null)) {
             loadTeamPlaybook(selectedTeam, playbookType);
         }
-    }, [selectedTeam, playbookType, sourceMode]);
+    }, [selectedTeam, playbookType, sourceMode, selectedPlaybookEntry]);
 
     // Check if roster file is loaded and fetch depth chart
     useEffect(() => {
@@ -523,7 +527,9 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
         setSelectedPlay(null);
 
         try {
-            const data = await playbookApi.getTeamPlaybook(teamIndex, type);
+            const data = selectedPlaybookEntry !== null
+                ? await playbookApi.getPlaybookByEntry(selectedPlaybookEntry)
+                : await playbookApi.getTeamPlaybook(teamIndex, type);
 
             if (!data.isValid) {
                 // Auto-retry once on "Failed to open" errors (transient tdbaccess.dll issue)
@@ -639,12 +645,23 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
         if (sourceMode === 'terf' && selectedEntry) {
             return selectedEntry.index;
         }
+        if (sourceMode === 'gamedata' && selectedPlaybookEntry !== null) {
+            return selectedPlaybookEntry;
+        }
         if (sourceMode === 'gamedata' && selectedTeam !== null) {
-            // Corrected mapping: offensive playbooks at entries 48-70, defensive at 0-31
-            return playbookType === 'offensive' ? selectedTeam + 48 : selectedTeam;
+            // Fallback (verified in game): offensive playbook id + 40, defensive id
+            return playbookType === 'offensive' ? selectedTeam + 40 : selectedTeam;
         }
         return null;
-    }, [sourceMode, selectedEntry, selectedTeam, playbookType]);
+    }, [sourceMode, selectedEntry, selectedTeam, playbookType, selectedPlaybookEntry]);
+
+    // A playbook belongs to one side; switching Offense/Defense clears the choice.
+    useEffect(() => { setSelectedPlaybookEntry(null); }, [playbookType]);
+
+    const catalogForType = useMemo(
+        () => catalog.filter(p => (p.type || '').toLowerCase().startsWith(playbookType === 'offensive' ? 'off' : 'def')),
+        [catalog, playbookType]);
+    const selectedCatalogItem = catalogForType.find(p => p.entryIndex === selectedPlaybookEntry) || null;
 
     // Save pending changes to GAMEDATA.dat (session copy)
     const handleSaveChanges = async () => {
@@ -1209,6 +1226,40 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
                             <option value="defensive">Defensive</option>
                         </select>
                     </div>
+
+                    {catalogForType.length > 0 && (
+                        <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                            <label style={{ fontWeight: '500' }}>Playbook:</label>
+                            <select
+                                value={selectedPlaybookEntry ?? ''}
+                                onChange={(e) => setSelectedPlaybookEntry(e.target.value === '' ? null : parseInt(e.target.value))}
+                                disabled={!gameDataAvailable}
+                                title="Playbooks by their in-game names (DB_TEMPLATES PLAB). This decides which GAMEDATA entry you edit."
+                                style={{
+                                    padding: '0.5rem',
+                                    borderRadius: '4px',
+                                    border: '1px solid var(--glass-border)',
+                                    background: 'var(--surface-color)',
+                                    color: 'var(--text-color)',
+                                    minWidth: '260px'
+                                }}
+                            >
+                                <option value="">Select a playbook...</option>
+                                {catalogForType.map(p => (
+                                    <option key={p.entryIndex} value={p.entryIndex}>
+                                        {p.name} (entry {p.entryIndex})
+                                    </option>
+                                ))}
+                            </select>
+                            {selectedCatalogItem && (
+                                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted, #9ca3af)' }}>
+                                    {selectedCatalogItem.headCoaches?.length
+                                        ? `Used in games by: ${selectedCatalogItem.headCoaches.join(', ')} — edits affect all of them`
+                                        : 'Not any head coach\'s default; pick it by name (e.g. in Practice)'}
+                                </span>
+                            )}
+                        </div>
+                    )}
 
                     {!gameDataAvailable && (
                             <span style={{ color: 'var(--error-color)', fontSize: '0.9rem' }}>

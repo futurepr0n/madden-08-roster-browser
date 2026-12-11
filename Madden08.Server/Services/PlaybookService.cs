@@ -554,7 +554,32 @@ public class PlaybookService
     /// - Entries 0-31: Defensive playbooks (many corrupted in original data)
     /// - Entries 48-79: Offensive playbooks (some gaps at 58, 69)
     /// </summary>
+    /// <summary>DB_TEMPLATES.dat the game uses (mod layout: Documents\Madden NFL 08).</summary>
+    public static string DefaultDbTemplatesPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Madden NFL 08", "DB_TEMPLATES.dat");
+
+    /// <summary>
+    /// Playbooks as the game lists them (PLAB names, coach usage) when DB_TEMPLATES.dat is available;
+    /// otherwise a fallback list with the verified offset (offense = index + 40).
+    /// </summary>
     public List<PlaybookInfo> GetAvailablePlaybooks()
+    {
+        var catalog = Playbook.PlaybookCatalog.Load(DefaultDbTemplatesPath);
+        if (catalog != null)
+            return catalog.Select(c => new PlaybookInfo
+            {
+                Id = c.EntryIndex,
+                Name = c.Name,
+                Type = c.IsOffense ? "Offensive" : "Defensive",
+                EntryIndex = c.EntryIndex,
+                IsGeneric = c.Bgid >= 32,
+                Bgid = c.Bgid,
+                HeadCoaches = c.HeadCoaches
+            }).ToList();
+        return GetFallbackPlaybooks();
+    }
+
+    List<PlaybookInfo> GetFallbackPlaybooks()
     {
         var playbooks = new List<PlaybookInfo>();
 
@@ -572,10 +597,10 @@ public class PlaybookService
 
             playbooks.Add(new PlaybookInfo
             {
-                Id = i + 48,  // Corrected from i + 40
+                Id = i + Playbook.PlaybookCatalog.OffenseEntryOffset,
                 Name = TeamNames[i],
                 Type = "Offensive",
-                EntryIndex = i + 48,  // Corrected from i + 40
+                EntryIndex = i + Playbook.PlaybookCatalog.OffenseEntryOffset,
                 IsGeneric = false
             });
         }
@@ -2449,6 +2474,10 @@ public record PlaybookInfo
     public string Type { get; init; } = "";
     public int EntryIndex { get; init; }
     public bool IsGeneric { get; init; }
+    /// <summary>PLAB.BGID (playbook id used by COCH.CPID/CDID).</summary>
+    public int Bgid { get; init; } = -1;
+    /// <summary>Head coaches whose teams use this playbook in games ("Name (TEAM)").</summary>
+    public List<string> HeadCoaches { get; init; } = [];
 }
 
 public record PlaybookData
