@@ -17,7 +17,7 @@ public static class InstallSetBuilder
             warnings.Add("This workspace's baseline was recorded after it was created, so edits made before then aren't detected as changes.");
 
         // Fold pending roster edits (extracted from DB_TEMPLATES entry 5) back into the workspace's DB_TEMPLATES.
-        var extracted = Path.Combine(workspaceDir, WorkspaceBaseline.ExtractedRoster);
+        var extracted = WorkspaceBaseline.ExtractedRosterPath(workspaceDir);
         if (WorkspaceBaseline.ExtractedRosterChanged(workspaceDir, m))
         {
             var dbt = Path.Combine(workspaceDir, "DB_TEMPLATES.dat");

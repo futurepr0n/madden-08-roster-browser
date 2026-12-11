@@ -10,7 +10,8 @@ namespace Madden08.Server.Services.ModKit;
 public static class WorkspaceBaseline
 {
     public const string ManifestFile = "workspace.json";
-    public const string ExtractedRoster = "_extracted/roster_entry5.ros";
+    /// <summary>Roster extracted from DB_TEMPLATES entry 5 when it's opened for editing (WorkspaceService).</summary>
+    public static string ExtractedRosterPath(string workspaceDir) => Path.Combine(workspaceDir, "_extracted", "roster_entry5.ros");
 
     public static string Sha256(string path)
     {
@@ -38,7 +39,7 @@ public static class WorkspaceBaseline
     /// </summary>
     public static bool ExtractedRosterChanged(string workspaceDir, WorkspaceManifest m)
     {
-        var ros = Path.Combine(workspaceDir, ExtractedRoster);
+        var ros = ExtractedRosterPath(workspaceDir);
         var dbt = Path.Combine(workspaceDir, "DB_TEMPLATES.dat");
         if (!File.Exists(ros) || !File.Exists(dbt)) return false;
         var current = TerfReader.ReadEntry(dbt, 5).Data;
