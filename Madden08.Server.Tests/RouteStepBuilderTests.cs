@@ -33,9 +33,10 @@ public class RouteStepBuilderTests
     }
 
     [TestMethod]
-    public void OutLeft_SecondLegIsDifferenceFromFirstPoint()
+    public void OutLeft_RelativeStepsBecomeLegs()
     {
-        var s = RouteStepBuilder.Build(new[] { P(0, -20, 19), P(-30, -20, 19) }, false);
+        // UI points are relative steps: 20 downfield, then 30 left
+        var s = RouteStepBuilder.Build(new[] { P(0, -20, 19), P(-30, 0, 19) }, false);
         CollectionAssert.AreEqual(new[] { 19, 19, 21, 255 }, s.Select(x => x.Code).ToArray());
         Assert.AreEqual(32, s[0].Val2); Assert.AreEqual(50, s[0].Val1);
         Assert.AreEqual(64, s[1].Val2); Assert.AreEqual(75, s[1].Val1);
@@ -44,16 +45,16 @@ public class RouteStepBuilderTests
     [TestMethod]
     public void Cut_UsesLegDirection()
     {
-        // second point is right of origin but LEFT of the first point
-        var s = RouteStepBuilder.Build(new[] { P(10, -20, 19), P(5, -25, 20) }, false);
+        // cut step goes up-left
+        var s = RouteStepBuilder.Build(new[] { P(10, -20, 19), P(-5, -5, 20) }, false);
         Assert.AreEqual(20, s[1].Code);
         Assert.AreEqual(2, s[1].Val1);
     }
 
     [TestMethod]
-    public void RepeatedPoint_IsSkipped_TrailerKept()
+    public void ZeroStep_IsSkipped_TrailerKept()
     {
-        var s = RouteStepBuilder.Build(new[] { P(0, -10, 19), P(0, -10, 19) }, false);
+        var s = RouteStepBuilder.Build(new[] { P(0, -10, 19), P(0, 0, 19) }, false);
         CollectionAssert.AreEqual(new[] { 19, 21, 255 }, s.Select(x => x.Code).ToArray());
     }
 
@@ -84,4 +85,21 @@ public class RouteStepBuilderTests
 
     [TestMethod]
     public void Limit_Twelve_Rejected() => Assert.IsNull(RouteStepBuilder.FitToGameLimit(2, Steps(10)));
+
+    [TestMethod]
+    public void ToAbsolute_RunningSums()
+    {
+        var a = RouteStepBuilder.ToAbsolute(new[] { P(0, -20, 19), P(-30, 0, 19), P(5, 5, 20) });
+        CollectionAssert.AreEqual(new[] { 0, -30, -25 }, a.Select(p => p.XOffset).ToArray());
+        CollectionAssert.AreEqual(new[] { -20, -20, -15 }, a.Select(p => p.YOffset).ToArray());
+        Assert.AreEqual(20, a[2].Command);
+    }
+
+    [TestMethod]
+    public void FirstMoveAngle_SkipsCutAndTrailer()
+    {
+        var steps = new List<PsalStep> { new() { Code = 20, Val1 = 1, Val2 = 1 }, new() { Code = 47, Val2 = 40 }, new() { Code = 33 } };
+        Assert.AreEqual(40, RouteStepBuilder.FirstMoveAngle(steps));
+        Assert.IsNull(RouteStepBuilder.FirstMoveAngle(new List<PsalStep> { new() { Code = 33 }, new() { Code = 255 } }));
+    }
 }

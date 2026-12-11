@@ -1455,6 +1455,7 @@ public class PlaybookService
 
                 // Apply each change — modify BOTH ARTL (visual) AND PSAL (execution)
                 var routeErrors = new List<string>();
+                var rejectedSlots = new List<RouteSlotRef>();
                 foreach (var change in changes)
                 {
                     if (!plysArtlLookup.TryGetValue((change.PlayId, change.SlotIndex), out var artlId))
@@ -1478,6 +1479,7 @@ public class PlaybookService
                             int needed = preserved + derived.Count;
                             routeErrors.Add($"Play {change.PlayId} slot {change.SlotIndex}: route needs {needed} game steps; " +
                                             $"Madden reads at most {Playbook.RouteStepBuilder.MaxSteps}. Remove {needed - Playbook.RouteStepBuilder.MaxSteps} point(s).");
+                            rejectedSlots.Add(new RouteSlotRef(change.PlayId, change.SlotIndex));
                             continue;
                         }
                     }
@@ -1503,12 +1505,14 @@ public class PlaybookService
                     int segmentCount = Math.Min(change.RoutePoints.Count, 10);
                     api.SetFieldValue("ARTL", "acnt", artlRecordIndex, segmentCount);
 
+                    // The UI sends relative steps; ARTL stores positions from the player's start.
+                    var artlPoints = Playbook.RouteStepBuilder.ToAbsolute(change.RoutePoints);
                     for (int i = 0; i < 10; i++)
                     {
                         var suffix = (i + 1).ToString("D2");
-                        if (i < change.RoutePoints.Count)
+                        if (i < artlPoints.Count)
                         {
-                            var pt = change.RoutePoints[i];
+                            var pt = artlPoints[i];
                             api.SetFieldValue("ARTL", $"ax{suffix}", artlRecordIndex, pt.XOffset);
                             api.SetFieldValue("ARTL", $"ay{suffix}", artlRecordIndex, pt.YOffset);
                             api.SetFieldValue("ARTL", $"sp{suffix}", artlRecordIndex, 15);  // 15 = normal route drawing
@@ -1620,11 +1624,9 @@ public class PlaybookService
                                     api.SetFieldValue("PSAL", "step", recordIdx, i);
                                     // Update direction angle on pre-snap codes to match new route
                                     int existingCode = Convert.ToInt32(api.GetFieldValue("PSAL", "code", recordIdx));
-                                    if ((existingCode == 52 || existingCode == 27) && executionSteps.Count > 0)
-                                    {
-                                        int newAngle = executionSteps[0].Val2;
-                                        api.SetFieldValue("PSAL", "val2", recordIdx, newAngle);
-                                    }
+                                    var newAngle = Playbook.RouteStepBuilder.FirstMoveAngle(executionSteps);
+                                    if ((existingCode == 52 || existingCode == 27) && newAngle.HasValue)
+                                        api.SetFieldValue("PSAL", "val2", recordIdx, newAngle.Value);
                                 }
                                 else
                                 {
@@ -1691,7 +1693,8 @@ public class PlaybookService
                     Message = string.Join(", ", parts),
                     Error = routeErrors.Count > 0 ? string.Join(" ", routeErrors) : null,
                     UpdatedCount = updatedCount,
-                    Errors = routeErrors
+                    Errors = routeErrors,
+                    RejectedSlots = rejectedSlots
                 };
             }
             finally
@@ -2274,7 +2277,11 @@ public record RouteUpdateResult
     public int UpdatedCount { get; init; }
     /// <summary>Changes that were rejected (e.g. route exceeds Madden's 10-step limit).</summary>
     public List<string> Errors { get; init; } = [];
+    /// <summary>The (play, slot) pairs whose changes were rejected and not written.</summary>
+    public List<RouteSlotRef> RejectedSlots { get; init; } = [];
 }
+
+public record RouteSlotRef(int PlayId, int SlotIndex);
 
 public record PlaybookInfo
 {

@@ -4,8 +4,9 @@ namespace Madden08.Server.Services.Playbook;
 /// Converts route diagram points (ARTL) into PSAL execution steps.
 ///
 /// Rules come from the GameCube code trace (docs/analysis/formation-position-loading.md):
-/// - ARTL points are absolute (relative to the player's start); each PSAL move is the leg
-///   between consecutive points.
+/// - ARTL stores points as positions from the player's start; the editor UI works in relative
+///   steps (each point measured from the previous one). Build takes the UI's relative steps, which
+///   are exactly the PSAL legs; ToAbsolute converts them for the ARTL write.
 /// - PSAL angle: 7 bits, 128 units = 360°, 0 = right, 32 = downfield, 64 = left, 96 = back.
 /// - PSAL distance: val1 / 8 = world units (byte). ×2.5 per diagram unit is the best fit
 ///   against EA's own plays.
@@ -45,16 +46,34 @@ public static class RouteStepBuilder
         return null;
     }
 
+    /// <summary>
+    /// Converts the UI's relative route steps into ARTL's stored form: positions from the
+    /// player's start (running sums).
+    /// </summary>
+    public static List<RoutePoint> ToAbsolute(IReadOnlyList<RoutePoint> steps)
+    {
+        var result = new List<RoutePoint>(steps.Count);
+        int x = 0, y = 0;
+        foreach (var p in steps)
+        {
+            x += p.XOffset; y += p.YOffset;
+            result.Add(p with { XOffset = x, YOffset = y });
+        }
+        return result;
+    }
+
+    /// <summary>Angle of the first real move step (19/47), or null if the script has none.</summary>
+    public static int? FirstMoveAngle(IReadOnlyList<PsalStep> steps) =>
+        steps.FirstOrDefault(s => s.Code == 19 || s.Code == 47)?.Val2;
+
+    /// <param name="points">Relative route steps as the editor UI sends them.</param>
     public static List<PsalStep> Build(IReadOnlyList<RoutePoint> points, bool isRunPlay)
     {
         var steps = new List<PsalStep>();
         int moveCode = isRunPlay ? 47 : 19;
-        int prevX = 0, prevY = 0;
-
         foreach (var pt in points)
         {
-            int dx = pt.XOffset - prevX, dy = pt.YOffset - prevY;
-            prevX = pt.XOffset; prevY = pt.YOffset;
+            int dx = pt.XOffset, dy = pt.YOffset;
 
             bool isMove = pt.Command == 19 || (isRunPlay && pt.Command == 47);
             if (!isMove && pt.Command != 20) continue;

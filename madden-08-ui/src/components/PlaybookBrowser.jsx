@@ -5,6 +5,7 @@ import { PlayRosterTable } from './PlayRosterTable';
 import { RouteVisualEditor } from './RouteVisualEditor';
 import { playbookApi, terfApi, playersApi, filesApi } from '../api';
 import { PlaygroundFilePicker } from './PlaygroundFilePicker';
+import { artlToRelativePoints } from '../utils/artlRoute';
 
 // Position mapping: epos value -> position name
 // Based on SETP equipment position field
@@ -552,41 +553,8 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
         }
     };
 
-    // Extract route points from ARTL record
-    // ARTL structure: sp0X (step/command), ax0X/ay0X (position offsets),
-    // au0X/av0X (bezier control points), ct0X (control type), acnt (segment count)
-    const extractRoutePoints = (artl) => {
-        const points = [];
-        const segmentCount = artl.acnt || artl.ACNT || 5;
-
-        for (let i = 1; i <= Math.min(segmentCount, 5); i++) {
-            const suffix = `0${i}`;
-            const x = artl[`ax${suffix}`] ?? artl[`AX${suffix}`] ?? 0;
-            const y = artl[`ay${suffix}`] ?? artl[`AY${suffix}`] ?? 0;
-            const sp = artl[`sp${suffix}`] ?? artl[`SP${suffix}`] ?? 0;
-            const ct = artl[`ct${suffix}`] ?? artl[`CT${suffix}`] ?? 0;
-            const au = artl[`au${suffix}`] ?? artl[`AU${suffix}`] ?? 0;
-            const av = artl[`av${suffix}`] ?? artl[`AV${suffix}`] ?? 0;
-            const at = artl[`at${suffix}`] ?? artl[`AT${suffix}`] ?? 0;
-
-            // Only include segments that have some data
-            // sp=0 with non-zero x/y is still valid (blocking/stationary routes)
-            if (sp !== 0 || x !== 0 || y !== 0 || au !== 0 || av !== 0) {
-                points.push({
-                    xOffset: x,
-                    yOffset: y,
-                    command: sp,
-                    controlType: ct,   // 0=line, 1=curve start, 2=end point
-                    controlU: au,      // Bezier control X offset
-                    controlV: av,      // Bezier control Y offset
-                    artType: at,
-                    isTerminator: ct === 2 || i === segmentCount
-                });
-            }
-        }
-
-        return points;
-    };
+    // Extract route points from ARTL record (stored absolute; the editor works in relative steps)
+    const extractRoutePoints = artlToRelativePoints;
 
 
     // Handle route selection from RouteSelector modal
@@ -701,7 +669,20 @@ export function PlaybookBrowser({ currentFile, playbookFile, selectedEntry, onCl
 
             const result = await playbookApi.updateRoutes(currentEntryIndex, changes);
 
-            if (result.success) {
+            const rejected = result.rejectedSlots || [];
+            if (result.success && rejected.length > 0) {
+                // Partly saved: keep only the rejected routes pending and say why
+                const isRejected = (playId, slotIndex) =>
+                    rejected.some(r => r.playId === playId && r.slotIndex === slotIndex);
+                const stillPending = new Map();
+                for (const [playId, slotChanges] of pendingRouteChanges) {
+                    const kept = new Map([...slotChanges].filter(([slotIndex]) => isRejected(playId, slotIndex)));
+                    if (kept.size > 0) stillPending.set(playId, kept);
+                }
+                setPendingRouteChanges(stillPending);
+                setSaveError((result.errors || []).join(' ') || 'Some routes were not saved');
+                await checkGameDataStatus();
+            } else if (result.success) {
                 setSaveSuccess(true);
                 setPendingRouteChanges(new Map());  // Clear pending changes
                 // Refresh gamedata status to update session copy indicator
