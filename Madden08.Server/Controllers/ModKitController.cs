@@ -51,6 +51,7 @@ public class ModKitController : ControllerBase
             rosterTargets = m.RosterTargets,
             targetMismatch = Directory.Exists(target) ? ModInstaller.TargetMismatch(target, m) : [],
             warnings = _roster.IsDirty ? [.. set.Warnings, "The open roster has unsaved edits; they will be saved when you install."] : set.Warnings,
+            rosterUnsaved = _roster.IsDirty,
             hasOriginals = Directory.Exists(Path.Combine(target, ModInstaller.OriginalsDir)),
             installCount = Directory.Exists(Path.Combine(target, ModInstaller.InstallsDir))
                 ? Directory.GetDirectories(Path.Combine(target, ModInstaller.InstallsDir)).Length : 0
