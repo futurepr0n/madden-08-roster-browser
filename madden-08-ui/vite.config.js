@@ -9,6 +9,10 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:5141',
         changeOrigin: true
+      },
+      '/resources': {
+        target: 'http://127.0.0.1:5141',
+        changeOrigin: true
       }
     }
   }

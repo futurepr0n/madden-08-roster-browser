@@ -70,6 +70,22 @@ input[type="text"], input[type="number"] {
   box-sizing: border-box;
 }
 
+/* Select dropdowns */
+select {
+  background: #1e1e2e;
+  border: 1px solid var(--border-color);
+  color: var(--text-main);
+  padding: 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+select option {
+  background: #1e1e2e;
+  color: #e0e0e0;
+  padding: 0.5rem;
+}
+
 input:focus {
   outline: none;
   border-color: var(--primary-color);

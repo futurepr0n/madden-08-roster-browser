@@ -1,15 +1,56 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useLocation } from 'react-router-dom';
+import { workspaceApi } from '../api';
 import RawBitmapViewer from './RawBitmapViewer';
+import ArtShopModal from './artshop/ArtShopModal';
 
-const LogoExplorer = () => {
+// Art file types - moved outside component for stability
+const FILE_TYPES = [
+    { value: 'logos', name: 'Team Logos', endpoint: '/api/files/explore/local', datFile: 'UIS_LIB_TEAM_LOGOS.dat' },
+    { value: 'fieldart', name: 'Field Art', endpoint: '/api/files/explore/fieldart', datFile: 'FIELDART.dat' },
+    { value: 'uniforms', name: 'Uniforms (2.1GB - Large)', endpoint: '/api/files/explore/uniforms', datFile: 'UNIFORMS.dat' },
+    { value: 'logo-slivers', name: 'Logo Slivers', endpoint: '/api/files/explore/logo-slivers', datFile: 'UIS_LIB_LOGO_SLIVERS.dat' },
+    { value: 'fe-backgrounds', name: 'FE Backgrounds', endpoint: '/api/files/explore/fe-backgrounds', datFile: 'UIS_LIB_FE_BACKGROUNDS.dat' },
+    { value: 'team-fonts', name: 'Team Fonts', endpoint: '/api/files/explore/team-fonts', datFile: 'UIS_LIB_TEAM_FONTS.dat' }
+];
+
+const LAZY_THRESHOLD = 500; // Switch to lazy mode for files with this many+ entries
+const ENTRIES_PER_PAGE = 50;
+
+const LogoExplorer = ({ currentArtFile, onArtFileLoaded, currentWorkspace }) => {
+    const location = useLocation();
     const [file, setFile] = useState(null);
     const [logos, setLogos] = useState([]);
     const [uploading, setUploading] = useState(false);
     const [error, setError] = useState('');
-    const [fileType, setFileType] = useState('logos');
-    const [fileTypeName, setFileTypeName] = useState('Team Logos');
+    const [fileTypeName, setFileTypeName] = useState('');
     const [currentDatFile, setCurrentDatFile] = useState('');
     const [selectedIndex, setSelectedIndex] = useState(null);
+
+    // Lazy loading state
+    const [lazyMode, setLazyMode] = useState(false);
+    const [entryMetadata, setEntryMetadata] = useState([]); // Lightweight metadata for all entries
+    const [currentPage, setCurrentPage] = useState(0);
+    const [loadingEntries, setLoadingEntries] = useState(new Set()); // Indices currently being loaded
+    const [pageLoading, setPageLoading] = useState(false); // Whether current page is auto-loading
+    const entryCacheRef = useRef({}); // { [index]: { pngBase64, format, width, height, ... } }
+
+    // Workspace file picker state
+    const [workspaceFiles, setWorkspaceFiles] = useState([]);
+    const [loadingWorkspaceFiles, setLoadingWorkspaceFiles] = useState(false);
+    const [openingWorkspaceFile, setOpeningWorkspaceFile] = useState(false);
+
+    // Ref to track if we've already processed the location state art file
+    const hasProcessedLocationState = useRef(false);
+    // Ref to access current selectedIndex without causing dependency updates
+    const selectedIndexRef = useRef(selectedIndex);
+    // Ref to track previous currentArtFile to detect when it transitions from set -> null
+    const prevArtFileRef = useRef(currentArtFile);
+
+    // Keep ref in sync with state
+    useEffect(() => {
+        selectedIndexRef.current = selectedIndex;
+    }, [selectedIndex]);
 
     // Edit mode state
     const [replacementFile, setReplacementFile] = useState(null);
@@ -17,8 +58,6 @@ const LogoExplorer = () => {
     const [replacementDimensions, setReplacementDimensions] = useState({ width: 0, height: 0 });
     const [replacing, setReplacing] = useState(false);
     const [replaceSuccess, setReplaceSuccess] = useState(null);
-    const [viewingEdited, setViewingEdited] = useState(false);
-    const [editedFileExists, setEditedFileExists] = useState(false);
     const replaceFileInputRef = useRef(null);
 
     // Resize/crop options
@@ -29,14 +68,47 @@ const LogoExplorer = () => {
     const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
     const cropContainerRef = useRef(null);
 
-    const FILE_TYPES = [
-        { value: 'logos', name: 'Team Logos (UIS_LIB_TEAM_LOGOS.dat)', endpoint: '/api/files/explore/local', datFile: 'UIS_LIB_TEAM_LOGOS.dat' },
-        { value: 'fieldart', name: 'Field Art (FIELDART.dat)', endpoint: '/api/files/explore/fieldart', datFile: 'FIELDART.dat' },
-        { value: 'uniforms', name: 'Uniforms (UNIFORMS.dat)', endpoint: '/api/files/explore/uniforms', datFile: 'UNIFORMS.dat' },
-        { value: 'logo-slivers', name: 'Logo Slivers (UIS_LIB_LOGO_SLIVERS.dat)', endpoint: '/api/files/explore/logo-slivers', datFile: 'UIS_LIB_LOGO_SLIVERS.dat' },
-        { value: 'fe-backgrounds', name: 'FE Backgrounds (UIS_LIB_FE_BACKGROUNDS.dat)', endpoint: '/api/files/explore/fe-backgrounds', datFile: 'UIS_LIB_FE_BACKGROUNDS.dat' },
-        { value: 'team-fonts', name: 'Team Fonts (UIS_LIB_TEAM_FONTS.dat)', endpoint: '/api/files/explore/team-fonts', datFile: 'UIS_LIB_TEAM_FONTS.dat' }
-    ];
+    // Fetch workspace art files when workspace is active
+    useEffect(() => {
+        if (!currentWorkspace) {
+            setWorkspaceFiles([]);
+            return;
+        }
+        const fetchFiles = async () => {
+            setLoadingWorkspaceFiles(true);
+            try {
+                const data = await workspaceApi.getFiles('art');
+                setWorkspaceFiles(data);
+            } catch {
+                // Workspace files not available
+                setWorkspaceFiles([]);
+            } finally {
+                setLoadingWorkspaceFiles(false);
+            }
+        };
+        fetchFiles();
+    }, [currentWorkspace?.id]);
+
+    // Handle selecting a file from the workspace dropdown
+    const handleWorkspaceFileSelect = async (fileName) => {
+        if (!fileName) return;
+        setOpeningWorkspaceFile(true);
+        setError('');
+        try {
+            // Map filename to file type name
+            const baseFileName = fileName.replace('_playground', '');
+            const matchingType = FILE_TYPES.find(type =>
+                type.datFile.toLowerCase() === baseFileName.toLowerCase()
+            );
+            if (matchingType) setFileTypeName(matchingType.name);
+
+            await loadFromDatFile(fileName, false);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setOpeningWorkspaceFile(false);
+        }
+    };
 
     const handleFileChange = (e) => {
         const selectedFile = e.target.files[0];
@@ -89,82 +161,103 @@ const LogoExplorer = () => {
         }
     };
 
-    const handleLoadLocal = async (loadEdited = false) => {
-        console.log(`Loading local file: ${fileType}, edited: ${loadEdited}`);
-        setUploading(true);
-        setError('');
-        setReplaceSuccess(null);
+    // Load a single entry on-demand (for lazy mode)
+    const loadSingleEntry = useCallback(async (datFileName, entryIndex) => {
+        // Check cache first
+        if (entryCacheRef.current[entryIndex]) {
+            return entryCacheRef.current[entryIndex];
+        }
 
+        setLoadingEntries(prev => new Set([...prev, entryIndex]));
         try {
-            const selectedType = FILE_TYPES.find(f => f.value === fileType);
-            if (!selectedType) {
-                throw new Error('Invalid file type selected');
+            const res = await fetch(`/api/files/explore/playground/${encodeURIComponent(datFileName)}/entry/${entryIndex}`);
+            if (!res.ok) {
+                const text = await res.text();
+                throw new Error(`Failed to load entry ${entryIndex}: ${text}`);
             }
-
-            setCurrentDatFile(selectedType.datFile);
-
-            // Determine endpoint based on whether we're loading edited version
-            let endpoint = selectedType.endpoint;
-            if (loadEdited) {
-                endpoint = `/api/files/explore/edited/${selectedType.datFile}`;
-            }
-
-            const exploreRes = await fetch(endpoint);
-
-            if (!exploreRes.ok) {
-                const text = await exploreRes.text();
-                console.error('Load failed:', text);
-                throw new Error(`Load failed: ${text}`);
-            }
-
-            const data = await exploreRes.json();
-            console.log('API response:', data);
-
-            setFileTypeName(data.fileType || selectedType.name);
-            setLogos(data.entries || data.logos || []);
-            setViewingEdited(loadEdited);
-
-            // Check if edited file exists
-            checkEditStatus(selectedType.datFile);
-        } catch (err) {
-            console.error('Error loading local file:', err);
-            setError(err.message);
+            const data = await res.json();
+            // Cache the result
+            entryCacheRef.current[entryIndex] = data;
+            return data;
         } finally {
-            setUploading(false);
+            setLoadingEntries(prev => {
+                const next = new Set(prev);
+                next.delete(entryIndex);
+                return next;
+            });
         }
-    };
+    }, []);
 
-    const checkEditStatus = async (datFile) => {
-        try {
-            const res = await fetch(`/api/files/edit-status/${datFile}`);
-            if (res.ok) {
-                const data = await res.json();
-                setEditedFileExists(data.editedExists);
+    // Counter to force re-render when entry cache updates
+    const [_cacheVersion, setCacheVersion] = useState(0);
+
+    // Auto-load all entries for the current page when page changes or lazy mode activates
+    useEffect(() => {
+        if (!lazyMode || !currentDatFile || entryMetadata.length === 0) return;
+
+        const pageStart = currentPage * ENTRIES_PER_PAGE;
+        const pageEnd = Math.min(pageStart + ENTRIES_PER_PAGE, entryMetadata.length);
+        const pageEntries = entryMetadata.slice(pageStart, pageEnd);
+
+        // Find entries that need loading (not cached yet)
+        const uncachedEntries = pageEntries.filter(meta => !entryCacheRef.current[meta.index]);
+        if (uncachedEntries.length === 0) return;
+
+        let cancelled = false;
+        setPageLoading(true);
+
+        const loadPage = async () => {
+            // Load in batches of 5 to avoid overwhelming the server
+            const BATCH_SIZE = 5;
+            for (let i = 0; i < uncachedEntries.length; i += BATCH_SIZE) {
+                if (cancelled) break;
+                const batch = uncachedEntries.slice(i, i + BATCH_SIZE);
+                await Promise.all(
+                    batch.map(meta => loadSingleEntry(currentDatFile, meta.index).catch(err => {
+                        console.warn(`Failed to load entry ${meta.index}:`, err.message);
+                    }))
+                );
+                // Force re-render so thumbnails appear as they load
+                if (!cancelled) setCacheVersion(v => v + 1);
             }
-        } catch (err) {
-            console.error('Error checking edit status:', err);
-        }
-    };
+            if (!cancelled) setPageLoading(false);
+        };
 
-    const handleSelect = (index) => {
+        loadPage();
+
+        return () => {
+            cancelled = true;
+            setPageLoading(false);
+        };
+    }, [lazyMode, currentDatFile, currentPage, entryMetadata, loadSingleEntry]);
+
+    const handleSelect = useCallback(async (index) => {
         setSelectedIndex(index);
         setReplacementFile(null);
         setReplaceSuccess(null);
-    };
+
+        // In lazy mode, load the entry on-demand if not cached (fallback for edge cases)
+        if (lazyMode && currentDatFile && !entryCacheRef.current[index]) {
+            try {
+                await loadSingleEntry(currentDatFile, index);
+                setCacheVersion(v => v + 1);
+            } catch (err) {
+                setError(`Failed to load entry ${index}: ${err.message}`);
+            }
+        }
+    }, [lazyMode, currentDatFile, loadSingleEntry]);
+
+    const totalEntries = lazyMode ? entryMetadata.length : logos.length;
 
     const handleNext = () => {
-        if (selectedIndex !== null && selectedIndex < logos.length - 1) {
-            setSelectedIndex(selectedIndex + 1);
-            setReplacementFile(null);
-            setReplaceSuccess(null);
+        if (selectedIndex !== null && selectedIndex < totalEntries - 1) {
+            handleSelect(selectedIndex + 1);
         }
     };
 
     const handlePrev = () => {
         if (selectedIndex !== null && selectedIndex > 0) {
-            setSelectedIndex(selectedIndex - 1);
-            setReplacementFile(null);
-            setReplaceSuccess(null);
+            handleSelect(selectedIndex - 1);
         }
     };
 
@@ -193,16 +286,222 @@ const LogoExplorer = () => {
         }
     };
 
+    // Get the currently selected item data (works in both lazy and normal mode)
+    const getSelectedItem = useCallback(() => {
+        if (selectedIndex === null) return null;
+        if (lazyMode) {
+            return entryCacheRef.current[selectedIndex] || entryMetadata.find(m => m.index === selectedIndex) || null;
+        }
+        return logos[selectedIndex] || null;
+    }, [selectedIndex, lazyMode, entryMetadata, logos]);
+
     // Get the target dimensions (from selected image)
     const getTargetDimensions = () => {
-        if (selectedIndex !== null && logos[selectedIndex]) {
-            return {
-                width: logos[selectedIndex].width,
-                height: logos[selectedIndex].height
-            };
+        const item = getSelectedItem();
+        if (item && item.width && item.height) {
+            return { width: item.width, height: item.height };
         }
         return { width: 64, height: 64 };
     };
+
+    // Art Shop state
+    const [artShopOpen, setArtShopOpen] = useState(false);
+    const [artShopImageData, setArtShopImageData] = useState(null);
+    const [isPlaygroundMode, setIsPlaygroundMode] = useState(false);
+
+    // Load entries from a specific dat file (playground or original)
+    const loadFromDatFile = useCallback(async (datFileName, preserveSelection = false) => {
+        console.log(`Loading from dat file: ${datFileName}`);
+        setUploading(true);
+        setError('');
+
+        try {
+            // Step 1: Always fetch metadata first (instant, even for huge files)
+            const metaRes = await fetch(`/api/files/explore/playground/${encodeURIComponent(datFileName)}/metadata`);
+
+            if (!metaRes.ok) {
+                const text = await metaRes.text();
+                throw new Error(`Load failed: ${text}`);
+            }
+
+            const metaData = await metaRes.json();
+            console.log(`Metadata loaded: ${metaData.entryCount} entries`);
+
+            const prevSelectedIndex = preserveSelection ? selectedIndexRef.current : null;
+            const isPlayground = datFileName.includes('_playground') || metaData.fileName?.includes('_playground');
+            setIsPlaygroundMode(isPlayground);
+            setCurrentDatFile(datFileName);
+
+            // Step 2: Decide loading strategy based on entry count
+            if (metaData.entryCount >= LAZY_THRESHOLD) {
+                // Large file - use lazy/paginated mode
+                console.log(`Large file (${metaData.entryCount} entries), using lazy mode`);
+                setLazyMode(true);
+                setEntryMetadata(metaData.entries || []);
+                setLogos([]); // Clear full logos - we use entryMetadata in lazy mode
+                entryCacheRef.current = {}; // Clear cache for new file
+                setCurrentPage(0);
+
+                // Notify parent
+                if (onArtFileLoaded) {
+                    const actualFileName = metaData.fileName || datFileName;
+                    const originalFileName = actualFileName.replace('_playground', '');
+                    onArtFileLoaded({
+                        fileName: actualFileName,
+                        originalFileName: originalFileName,
+                        isPlayground: isPlayground,
+                        entryCount: metaData.entryCount,
+                        fileType: fileTypeName
+                    });
+                }
+
+                if (preserveSelection && prevSelectedIndex !== null) {
+                    setSelectedIndex(prevSelectedIndex);
+                }
+            } else {
+                // Small file - load everything at once (existing behavior)
+                console.log(`Small file (${metaData.entryCount} entries), loading all at once`);
+                setLazyMode(false);
+                setEntryMetadata([]);
+
+                const res = await fetch(`/api/files/explore/playground/${encodeURIComponent(datFileName)}`);
+                if (!res.ok) {
+                    const text = await res.text();
+                    throw new Error(`Load failed: ${text}`);
+                }
+
+                const data = await res.json();
+                setLogos(data.entries || data.logos || []);
+
+                if (onArtFileLoaded) {
+                    const actualFileName = data.fileName || datFileName;
+                    const originalFileName = actualFileName.replace('_playground', '');
+                    onArtFileLoaded({
+                        fileName: actualFileName,
+                        originalFileName: originalFileName,
+                        isPlayground: data.isPlayground || actualFileName.includes('_playground'),
+                        entryCount: data.entries?.length || data.logos?.length || 0,
+                        fileType: fileTypeName
+                    });
+                }
+
+                if (preserveSelection && prevSelectedIndex !== null) {
+                    setSelectedIndex(prevSelectedIndex);
+                }
+            }
+        } catch (err) {
+            console.error('Error loading from dat file:', err);
+            setError(err.message);
+        } finally {
+            setUploading(false);
+        }
+    }, [onArtFileLoaded, fileTypeName]); // selectedIndex accessed via ref to prevent recreating function on selection change
+
+    // Auto-load file if navigated from HostedFilesSelector with an art file
+    useEffect(() => {
+        // Only process once per navigation
+        if (location.state?.artFile && !hasProcessedLocationState.current) {
+            hasProcessedLocationState.current = true;
+            const artFile = location.state.artFile;
+            console.log('Auto-loading art file:', artFile);
+
+            // Handle both regular and playground filenames
+            // Support both 'fileName' (from FileLoader) and 'name' (from HostedFilesSelector)
+            const fileName = artFile.fileName || artFile.name || '';
+            const baseFileName = fileName.replace('_playground', '');
+
+            // Map the filename to the correct file type (use base name for matching)
+            const matchingType = FILE_TYPES.find(type =>
+                type.datFile.toLowerCase() === baseFileName.toLowerCase()
+            );
+
+            if (matchingType) {
+                setFileTypeName(matchingType.name);
+            }
+
+            // Load the actual file (could be playground or original)
+            // Use loadFromDatFile which creates playground copy and notifies parent
+            setTimeout(() => {
+                loadFromDatFile(fileName, false);
+            }, 100);
+
+            // Clear the state to prevent re-loading on navigation
+            window.history.replaceState({}, document.title);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [location.state]); // Intentionally exclude loadFromDatFile to prevent infinite loop
+
+    // Handle currentArtFile prop changes - load when set, clear state when closed
+    useEffect(() => {
+        const wasSet = prevArtFileRef.current !== null;
+        const isNowNull = !currentArtFile;
+
+        if (isNowNull && wasSet) {
+            // File was explicitly closed from parent (transitioned from set -> null)
+            console.log('Art file closed from parent, clearing state');
+            setLogos([]);
+            setSelectedIndex(null);
+            setCurrentDatFile('');
+            setFile(null);
+            setError('');
+            setReplaceSuccess(null);
+            setIsPlaygroundMode(false);
+            setReplacementFile(null);
+            setReplacementPreview(null);
+            setReplacementDimensions({ width: 0, height: 0 });
+            setLazyMode(false);
+            setEntryMetadata([]);
+            setCurrentPage(0);
+            entryCacheRef.current = {};
+            hasProcessedLocationState.current = false;
+        } else if (currentArtFile && currentArtFile.fileName && logos.length === 0 && entryMetadata.length === 0 && !uploading && !hasProcessedLocationState.current) {
+            // File loaded - restore state
+            console.log('Restoring art file from app state:', currentArtFile);
+            loadFromDatFile(currentArtFile.fileName, false);
+        }
+
+        // Update ref to track previous value
+        prevArtFileRef.current = currentArtFile;
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentArtFile]); // Intentionally exclude loadFromDatFile to prevent infinite loop
+
+    // Open Art Shop for the selected image
+    const handleOpenArtShop = useCallback(() => {
+        const item = lazyMode
+            ? entryCacheRef.current[selectedIndex]
+            : logos[selectedIndex];
+        if (selectedIndex === null || !item) return;
+
+        if (!item.pngBase64) {
+            setError('Cannot edit: No valid image data');
+            return;
+        }
+
+        setArtShopImageData({
+            pngBase64: item.pngBase64,
+            width: item.width,
+            height: item.height,
+            datFileName: currentDatFile,
+            entryIndex: item.index,
+        });
+        setArtShopOpen(true);
+    }, [selectedIndex, logos, currentDatFile, lazyMode]);
+
+    // Handle Art Shop close - switch to playground if edits were made
+    const handleArtShopClose = useCallback((result) => {
+        setArtShopOpen(false);
+        setArtShopImageData(null);
+
+        // If Art Shop saved to a playground file, switch to viewing that
+        if (result?.playgroundFileName) {
+            console.log('Art Shop saved to playground, switching to:', result.playgroundFileName);
+            loadFromDatFile(result.playgroundFileName, true);
+        } else if (result?.saved) {
+            // If saved but no playground info, just reload current
+            loadFromDatFile(currentDatFile, true);
+        }
+    }, [currentDatFile, loadFromDatFile]);
+
 
     // Crop drag handlers
     const handleMouseDown = useCallback((e) => {
@@ -258,7 +557,9 @@ const LogoExplorer = () => {
             return;
         }
 
-        const selectedLogo = logos[selectedIndex];
+        const selectedLogo = lazyMode
+            ? entryCacheRef.current[selectedIndex]
+            : logos[selectedIndex];
         if (!selectedLogo) {
             setError('No image selected.');
             return;
@@ -269,8 +570,23 @@ const LogoExplorer = () => {
         setReplaceSuccess(null);
 
         try {
+            // Ensure we're working with a playground copy
+            let workingFileName = currentDatFile;
+            if (!isPlaygroundMode) {
+                const prepareRes = await fetch('/api/imageedit/prepare-for-edit', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ datFileName: currentDatFile }),
+                });
+                if (prepareRes.ok) {
+                    const prepareData = await prepareRes.json();
+                    workingFileName = prepareData.playgroundFileName;
+                    console.log('Using playground copy for replacement:', workingFileName);
+                }
+            }
+
             const formData = new FormData();
-            formData.append('datFileName', currentDatFile);
+            formData.append('datFileName', workingFileName);
             formData.append('entryIndex', selectedLogo.index.toString());
             formData.append('mipmapLevels', '3');
             formData.append('pngFile', replacementFile);
@@ -310,10 +626,9 @@ const LogoExplorer = () => {
                 newSize: data.newSize,
                 originalDimensions: data.originalDimensions,
                 newDimensions: data.newDimensions,
-                resizeMode: data.resizeMode
+                resizeMode: data.resizeMode,
+                workingFileName: workingFileName
             });
-
-            setEditedFileExists(true);
 
             // Clear the file input and preview
             setReplacementFile(null);
@@ -321,6 +636,14 @@ const LogoExplorer = () => {
             setReplacementDimensions({ width: 0, height: 0 });
             if (replaceFileInputRef.current) {
                 replaceFileInputRef.current.value = '';
+            }
+
+            // Switch to viewing the playground file
+            if (!isPlaygroundMode && workingFileName !== currentDatFile) {
+                loadFromDatFile(workingFileName, true);
+            } else {
+                // Reload current file to show updated image
+                loadFromDatFile(currentDatFile, true);
             }
         } catch (err) {
             console.error('Error replacing image:', err);
@@ -336,13 +659,14 @@ const LogoExplorer = () => {
         return `${(bytes / 1048576).toFixed(2)} MB`;
     };
 
-    // Download the edited file
-    const handleDownloadEdited = async () => {
+    // Download the modified/playground file
+    const handleDownloadModified = async () => {
         if (!currentDatFile) return;
 
         try {
-            const editedFileName = currentDatFile.replace('.dat', '_edit.dat').replace('.DAT', '_edit.DAT');
-            const response = await fetch(`/api/files/download/${editedFileName}`);
+            // Use the current dat file name (which could be a _playground version)
+            const downloadFileName = isPlaygroundMode ? currentDatFile : currentDatFile.replace('.dat', '_playground.dat').replace('.DAT', '_playground.DAT');
+            const response = await fetch(`/api/files/playground/download/${encodeURIComponent(downloadFileName)}`);
 
             if (!response.ok) {
                 throw new Error('Download failed');
@@ -352,192 +676,372 @@ const LogoExplorer = () => {
             const url = window.URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = editedFileName;
+            a.download = downloadFileName;
             document.body.appendChild(a);
             a.click();
             window.URL.revokeObjectURL(url);
             document.body.removeChild(a);
         } catch (err) {
             console.error('Download error:', err);
-            setError('Failed to download edited file');
-        }
-    };
-
-    // Download the original file
-    const handleDownloadOriginal = async () => {
-        if (!currentDatFile) return;
-
-        try {
-            const response = await fetch(`/api/files/download/${currentDatFile}`);
-
-            if (!response.ok) {
-                throw new Error('Download failed');
-            }
-
-            const blob = await response.blob();
-            const url = window.URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = currentDatFile;
-            document.body.appendChild(a);
-            a.click();
-            window.URL.revokeObjectURL(url);
-            document.body.removeChild(a);
-        } catch (err) {
-            console.error('Download error:', err);
-            setError('Failed to download file');
+            setError('Failed to download modified file');
         }
     };
 
     return (
         <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', height: '100vh' }}>
-            <h1>DAT File Explorer - {fileTypeName} {viewingEdited && <span style={{ color: 'orange' }}>(Edited)</span>}</h1>
+            <h1>Art Explorer{fileTypeName && logos.length > 0 ? ` - ${fileTypeName}` : ''}</h1>
 
-            {/* Top Bar: Upload */}
-            <div style={{ padding: '10px', borderBottom: '1px solid #ccc', marginBottom: '10px' }}>
-                <label style={{ marginRight: '10px' }}>
-                    File Type:
-                    <select
-                        value={fileType}
-                        onChange={(e) => {
-                            setFileType(e.target.value);
-                            setLogos([]);
-                            setSelectedIndex(null);
-                            setError('');
-                            setReplaceSuccess(null);
-                            setViewingEdited(false);
-                            setEditedFileExists(false);
-                        }}
-                        disabled={uploading || replacing}
-                        style={{ marginLeft: '5px', padding: '5px' }}
-                    >
-                        {FILE_TYPES.map(type => (
-                            <option key={type.value} value={type.value}>
-                                {type.name}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-                <input type="file" onChange={handleFileChange} accept=".dat,.DAT" style={{ marginRight: '10px' }} />
-                <button onClick={handleUpload} disabled={!file || uploading || replacing}>
-                    {uploading ? 'Processing...' : 'Upload & Explore'}
-                </button>
-                <button onClick={() => handleLoadLocal(false)} disabled={uploading || replacing} style={{ marginLeft: '5px' }}>
-                    Load Original
-                </button>
-                {editedFileExists && (
-                    <button
-                        onClick={() => handleLoadLocal(true)}
-                        disabled={uploading || replacing}
-                        style={{ marginLeft: '5px', backgroundColor: viewingEdited ? '#4CAF50' : '#FFA500', color: 'white' }}
-                    >
-                        Load Edited
-                    </button>
-                )}
-
-                {/* Download buttons */}
-                {logos.length > 0 && (
-                    <span style={{ marginLeft: '15px', borderLeft: '1px solid #ccc', paddingLeft: '15px' }}>
-                        <button
-                            onClick={handleDownloadOriginal}
-                            disabled={uploading || replacing}
-                            style={{ padding: '5px 10px', fontSize: '12px' }}
-                            title="Download original .dat file"
-                        >
-                            Download Original
-                        </button>
-                        {editedFileExists && (
-                            <button
-                                onClick={handleDownloadEdited}
-                                disabled={uploading || replacing}
-                                style={{
-                                    marginLeft: '5px',
-                                    padding: '5px 10px',
-                                    fontSize: '12px',
-                                    backgroundColor: '#2196F3',
-                                    color: 'white',
-                                    border: 'none',
-                                    borderRadius: '3px',
-                                    cursor: 'pointer'
-                                }}
-                                title="Download modified .dat file"
-                            >
-                                Download Edited
-                            </button>
+            {/* Top Bar: Status and Upload */}
+            <div style={{
+                padding: '10px 15px',
+                borderBottom: '1px solid var(--glass-border)',
+                marginBottom: '10px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '15px',
+                flexWrap: 'wrap'
+            }}>
+                {/* Current file info */}
+                {currentDatFile && (
+                    <div style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '6px 12px',
+                        background: isPlaygroundMode ? 'rgba(34, 197, 94, 0.1)' : 'rgba(100, 150, 255, 0.1)',
+                        borderRadius: '6px',
+                        border: `1px solid ${isPlaygroundMode ? 'rgba(34, 197, 94, 0.3)' : 'rgba(100, 150, 255, 0.3)'}`
+                    }}>
+                        <span style={{ fontWeight: '500' }}>{currentDatFile}</span>
+                        {isPlaygroundMode && (
+                            <span style={{
+                                fontSize: '0.7rem',
+                                padding: '2px 6px',
+                                background: 'rgba(34, 197, 94, 0.2)',
+                                color: '#4ade80',
+                                borderRadius: '3px'
+                            }}>
+                                Working Copy
+                            </span>
                         )}
-                    </span>
+                        <span style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                            {lazyMode ? entryMetadata.length : logos.length} entries
+                            {lazyMode && <span style={{
+                                fontSize: '0.65rem',
+                                padding: '1px 5px',
+                                background: 'rgba(255, 165, 0, 0.2)',
+                                color: '#f59e0b',
+                                borderRadius: '3px',
+                                marginLeft: '6px'
+                            }}>Lazy</span>}
+                        </span>
+                    </div>
                 )}
 
-                {error && <span style={{ color: 'red', marginLeft: '10px' }}>{error}</span>}
-                {logos.length > 0 && <span style={{ marginLeft: '20px' }}>Found {logos.length} entries</span>}
+                {/* Workspace file picker or no-file message */}
+                {!currentDatFile && !uploading && (
+                    currentWorkspace && workspaceFiles.length > 0 ? (
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>Workspace:</span>
+                            <select
+                                onChange={(e) => handleWorkspaceFileSelect(e.target.value)}
+                                disabled={openingWorkspaceFile}
+                                style={{
+                                    padding: '0.5rem 0.75rem',
+                                    borderRadius: '6px',
+                                    border: '1px solid var(--glass-border)',
+                                    background: 'var(--surface-color)',
+                                    color: 'var(--text-main)',
+                                    fontSize: '0.85rem',
+                                    minWidth: '250px',
+                                    cursor: openingWorkspaceFile ? 'wait' : 'pointer'
+                                }}
+                                defaultValue=""
+                            >
+                                <option value="">-- Select art file --</option>
+                                {workspaceFiles.map(f => (
+                                    <option key={f.fileName} value={f.fileName}>
+                                        {f.displayLabel} ({f.sizeFormatted})
+                                    </option>
+                                ))}
+                            </select>
+                            {openingWorkspaceFile && (
+                                <span style={{ color: 'var(--accent-color)', fontSize: '0.85rem' }}>Loading...</span>
+                            )}
+                        </div>
+                    ) : loadingWorkspaceFiles ? (
+                        <div style={{ color: 'var(--text-muted)' }}>Loading workspace files...</div>
+                    ) : (
+                        <div style={{ color: 'var(--text-muted)' }}>
+                            No file loaded. {currentWorkspace
+                                ? 'No art files found in workspace. Upload directly below.'
+                                : <>Select an art file from the <strong>Load Files</strong> page, or upload directly below.</>
+                            }
+                        </div>
+                    )
+                )}
+
+                {/* Direct upload option */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }}>
+                    <input
+                        type="file"
+                        onChange={handleFileChange}
+                        accept=".dat,.DAT"
+                        style={{ fontSize: '0.85rem' }}
+                    />
+                    <button
+                        onClick={handleUpload}
+                        disabled={!file || uploading || replacing}
+                        className="btn btn-secondary"
+                        style={{ fontSize: '0.85rem', padding: '6px 12px' }}
+                    >
+                        {uploading ? 'Processing...' : 'Upload & Explore'}
+                    </button>
+                </div>
+
+                {error && <span style={{ color: 'var(--error-color)' }}>{error}</span>}
             </div>
 
             {/* Main Content Area */}
             <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
 
                 {/* Left: Grid List */}
-                {logos.length > 0 && (
+                {(lazyMode ? entryMetadata.length > 0 : logos.length > 0) && (
                     <div style={{ width: '350px', overflowY: 'auto', borderRight: '1px solid #ccc', paddingRight: '10px' }}>
+                        {/* Pagination controls for lazy mode */}
+                        {lazyMode && (
+                            <div style={{
+                                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                padding: '8px 4px', borderBottom: '1px solid var(--glass-border)', marginBottom: '8px',
+                                position: 'sticky', top: 0, background: 'var(--bg-color)', zIndex: 1
+                            }}>
+                                <button
+                                    onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
+                                    disabled={currentPage === 0}
+                                    style={{ padding: '4px 8px', fontSize: '12px' }}
+                                >Prev</button>
+                                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                                    {currentPage * ENTRIES_PER_PAGE + 1}-{Math.min((currentPage + 1) * ENTRIES_PER_PAGE, entryMetadata.length)} of {entryMetadata.length}
+                                    {pageLoading && <span style={{ color: '#3b82f6', marginLeft: '6px' }}>Loading...</span>}
+                                </span>
+                                <button
+                                    onClick={() => setCurrentPage(p => Math.min(Math.ceil(entryMetadata.length / ENTRIES_PER_PAGE) - 1, p + 1))}
+                                    disabled={(currentPage + 1) * ENTRIES_PER_PAGE >= entryMetadata.length}
+                                    style={{ padding: '4px 8px', fontSize: '12px' }}
+                                >Next</button>
+                            </div>
+                        )}
+
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(100px, 1fr))', gap: '10px' }}>
-                            {logos.map((logo, idx) => (
-                                <div
-                                    key={logo.index}
-                                    onClick={() => handleSelect(idx)}
-                                    style={{
-                                        border: selectedIndex === idx ? '2px solid blue' : '1px solid #eee',
-                                        padding: '5px',
-                                        cursor: 'pointer',
-                                        backgroundColor: selectedIndex === idx ? '#f0f8ff' : 'white'
-                                    }}
-                                >
-                                    <div style={{ fontSize: '10px', color: '#666' }}>#{logo.index} ({logo.width}x{logo.height})</div>
-                                    <div style={{ fontSize: '9px', fontFamily: 'monospace', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                                        {logo.format}
-                                    </div>
-                                    {logo.pngBase64 ? (
-                                        <img
-                                            src={`data:image/png;base64,${logo.pngBase64}`}
-                                            alt={`Logo #${logo.index}`}
-                                            style={{ width: '60px', height: '60px', objectFit: 'contain', marginTop: '5px' }}
-                                        />
-                                    ) : (
-                                        <div style={{ height: '60px', background: '#eee', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>
-                                            {logo.isValid ? 'No Preview' : 'Invalid'}
+                            {lazyMode ? (
+                                // Lazy mode: show current page of metadata entries with placeholder thumbnails
+                                entryMetadata
+                                    .slice(currentPage * ENTRIES_PER_PAGE, (currentPage + 1) * ENTRIES_PER_PAGE)
+                                    .map((meta) => {
+                                        const cached = entryCacheRef.current[meta.index];
+                                        const isSelected = selectedIndex === meta.index;
+                                        return (
+                                            <div
+                                                key={meta.index}
+                                                onClick={() => handleSelect(meta.index)}
+                                                style={{
+                                                    border: isSelected ? '2px solid blue' : '1px solid #eee',
+                                                    padding: '5px',
+                                                    cursor: 'pointer',
+                                                    backgroundColor: isSelected ? '#f0f8ff' : 'white'
+                                                }}
+                                            >
+                                                <div style={{ fontSize: '10px', color: '#666' }}>
+                                                    #{meta.index}
+                                                    {(meta.width && meta.height) ? ` (${meta.width}x${meta.height})` : ''}
+                                                </div>
+                                                <div style={{ fontSize: '9px', fontFamily: 'monospace', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                                                    {meta.format}{meta.isCompressed ? ' [C]' : ''}
+                                                </div>
+                                                {cached?.pngBase64 ? (
+                                                    <img
+                                                        src={`data:image/png;base64,${cached.pngBase64}`}
+                                                        alt={`Entry #${meta.index}`}
+                                                        style={{ width: '60px', height: '60px', objectFit: 'contain', marginTop: '5px' }}
+                                                    />
+                                                ) : (
+                                                    <div style={{
+                                                        height: '60px',
+                                                        background: loadingEntries.has(meta.index) ? '#d4edfa' : '#f0f0f0',
+                                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                        fontSize: '9px', color: '#999', marginTop: '5px',
+                                                        flexDirection: 'column', gap: '2px'
+                                                    }}>
+                                                        {loadingEntries.has(meta.index) ? (
+                                                            <span style={{ color: '#3b82f6' }}>Loading...</span>
+                                                        ) : (
+                                                            <span>{formatFileSize(meta.size)}</span>
+                                                        )}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })
+                            ) : (
+                                // Normal mode: show all entries with full PNG data
+                                logos.map((logo, idx) => (
+                                    <div
+                                        key={logo.index}
+                                        onClick={() => handleSelect(idx)}
+                                        style={{
+                                            border: selectedIndex === idx ? '2px solid blue' : '1px solid #eee',
+                                            padding: '5px',
+                                            cursor: 'pointer',
+                                            backgroundColor: selectedIndex === idx ? '#f0f8ff' : 'white'
+                                        }}
+                                    >
+                                        <div style={{ fontSize: '10px', color: '#666' }}>#{logo.index} ({logo.width}x{logo.height})</div>
+                                        <div style={{ fontSize: '9px', fontFamily: 'monospace', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                                            {logo.format}
                                         </div>
-                                    )}
-                                </div>
-                            ))}
+                                        {logo.pngBase64 ? (
+                                            <img
+                                                src={`data:image/png;base64,${logo.pngBase64}`}
+                                                alt={`Logo #${logo.index}`}
+                                                style={{ width: '60px', height: '60px', objectFit: 'contain', marginTop: '5px' }}
+                                            />
+                                        ) : (
+                                            <div style={{ height: '60px', background: '#eee', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', color: '#999' }}>
+                                                {logo.isValid ? 'No Preview' : 'Invalid'}
+                                            </div>
+                                        )}
+                                    </div>
+                                ))
+                            )}
                         </div>
+
+                        {/* Bottom pagination for lazy mode */}
+                        {lazyMode && entryMetadata.length > ENTRIES_PER_PAGE && (
+                            <div style={{
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                padding: '8px 4px', marginTop: '8px', gap: '8px'
+                            }}>
+                                <button
+                                    onClick={() => setCurrentPage(0)}
+                                    disabled={currentPage === 0}
+                                    style={{ padding: '4px 6px', fontSize: '11px' }}
+                                >First</button>
+                                <button
+                                    onClick={() => setCurrentPage(p => Math.max(0, p - 1))}
+                                    disabled={currentPage === 0}
+                                    style={{ padding: '4px 8px', fontSize: '12px' }}
+                                >Prev</button>
+                                <input
+                                    type="number"
+                                    min={1}
+                                    max={Math.ceil(entryMetadata.length / ENTRIES_PER_PAGE)}
+                                    value={currentPage + 1}
+                                    onChange={(e) => {
+                                        const page = parseInt(e.target.value, 10) - 1;
+                                        if (!isNaN(page) && page >= 0 && page < Math.ceil(entryMetadata.length / ENTRIES_PER_PAGE)) {
+                                            setCurrentPage(page);
+                                        }
+                                    }}
+                                    style={{ width: '50px', textAlign: 'center', padding: '3px', fontSize: '12px' }}
+                                />
+                                <span style={{ fontSize: '11px', color: '#999' }}>
+                                    / {Math.ceil(entryMetadata.length / ENTRIES_PER_PAGE)}
+                                </span>
+                                <button
+                                    onClick={() => setCurrentPage(p => Math.min(Math.ceil(entryMetadata.length / ENTRIES_PER_PAGE) - 1, p + 1))}
+                                    disabled={(currentPage + 1) * ENTRIES_PER_PAGE >= entryMetadata.length}
+                                    style={{ padding: '4px 8px', fontSize: '12px' }}
+                                >Next</button>
+                                <button
+                                    onClick={() => setCurrentPage(Math.ceil(entryMetadata.length / ENTRIES_PER_PAGE) - 1)}
+                                    disabled={(currentPage + 1) * ENTRIES_PER_PAGE >= entryMetadata.length}
+                                    style={{ padding: '4px 6px', fontSize: '11px' }}
+                                >Last</button>
+                            </div>
+                        )}
                     </div>
                 )}
 
                 {/* Right: Detail View */}
                 <div style={{ flex: 1, padding: '20px', overflowY: 'auto' }}>
-                    {selectedIndex !== null && logos[selectedIndex] ? (
+                    {selectedIndex !== null && (lazyMode ? (entryCacheRef.current[selectedIndex] || entryMetadata.find(m => m.index === selectedIndex)) : logos[selectedIndex]) ? (() => {
+                        // Resolve the selected item data for both modes
+                        const selectedItem = lazyMode
+                            ? (entryCacheRef.current[selectedIndex] || entryMetadata.find(m => m.index === selectedIndex))
+                            : logos[selectedIndex];
+                        const isFullyLoaded = lazyMode ? !!entryCacheRef.current[selectedIndex] : true;
+
+                        return (
                         <div>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
                                 <button onClick={handlePrev} disabled={selectedIndex === 0}>&larr; Prev</button>
-                                <h2>Item #{logos[selectedIndex].index}</h2>
-                                <button onClick={handleNext} disabled={selectedIndex === logos.length - 1}>Next &rarr;</button>
+                                <h2>Item #{selectedItem.index}{loadingEntries.has(selectedIndex) ? ' (Loading...)' : ''}</h2>
+                                <button onClick={handleNext} disabled={selectedIndex >= totalEntries - 1}>Next &rarr;</button>
                             </div>
 
-                            <div style={{ background: '#f5f5f5', padding: '15px', borderRadius: '5px', marginBottom: '20px' }}>
-                                <h4>Image Info</h4>
-                                <div><strong>Format:</strong> {logos[selectedIndex].format}</div>
-                                <div><strong>Dimensions:</strong> {logos[selectedIndex].width} x {logos[selectedIndex].height}</div>
-                                <div><strong>Size:</strong> {formatFileSize(logos[selectedIndex].size)}</div>
-                                <div>
-                                    <strong>Status:</strong>
-                                    <span style={{ color: logos[selectedIndex].isValid ? 'green' : 'red' }}>
-                                        {logos[selectedIndex].isValid ? ' Valid' : ' Invalid'}
-                                    </span>
-                                </div>
-                                {logos[selectedIndex].errorMessage && (
-                                    <div style={{ color: 'red', fontSize: '12px' }}>
-                                        <strong>Error:</strong> {logos[selectedIndex].errorMessage}
+                            <div style={{
+                                background: 'var(--surface-color)',
+                                padding: '15px',
+                                borderRadius: '8px',
+                                marginBottom: '20px',
+                                border: '1px solid var(--glass-border)'
+                            }}>
+                                <h4 style={{ margin: '0 0 10px 0', color: 'var(--text-main)' }}>Image Info</h4>
+                                <div style={{ color: 'var(--text-main)', marginBottom: '4px' }}><strong>Format:</strong> {selectedItem.format}</div>
+                                {(selectedItem.width != null && selectedItem.height != null) && (
+                                    <div style={{ color: 'var(--text-main)', marginBottom: '4px' }}><strong>Dimensions:</strong> {selectedItem.width} x {selectedItem.height}</div>
+                                )}
+                                <div style={{ color: 'var(--text-main)', marginBottom: '4px' }}><strong>Size:</strong> {formatFileSize(selectedItem.size)}</div>
+                                {isFullyLoaded && (
+                                    <div style={{ color: 'var(--text-main)' }}>
+                                        <strong>Status:</strong>
+                                        <span style={{ color: selectedItem.isValid ? 'var(--success-color)' : 'var(--error-color)' }}>
+                                            {selectedItem.isValid ? ' Valid' : ' Invalid'}
+                                        </span>
+                                    </div>
+                                )}
+                                {!isFullyLoaded && (
+                                    <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '4px' }}>
+                                        {selectedItem.isCompressed && <span>Compressed (algo {selectedItem.algo}) - </span>}
+                                        Click to load full preview
+                                    </div>
+                                )}
+                                {selectedItem.errorMessage && (
+                                    <div style={{ color: 'var(--error-color)', fontSize: '12px', marginTop: '8px' }}>
+                                        <strong>Error:</strong> {selectedItem.errorMessage}
                                     </div>
                                 )}
                             </div>
+
+                            {/* Edit in Art Shop Button */}
+                            {selectedItem.pngBase64 && (
+                                <div style={{ marginBottom: '20px' }}>
+                                    <button
+                                        onClick={handleOpenArtShop}
+                                        style={{
+                                            padding: '12px 24px',
+                                            backgroundColor: '#e94560',
+                                            color: 'white',
+                                            border: 'none',
+                                            borderRadius: '6px',
+                                            cursor: 'pointer',
+                                            fontSize: '14px',
+                                            fontWeight: 'bold',
+                                            width: '100%',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            gap: '8px'
+                                        }}
+                                    >
+                                        <span style={{ fontSize: '18px' }}>🎨</span>
+                                        Edit in Art Shop
+                                    </button>
+                                    <div style={{ fontSize: '11px', color: '#666', marginTop: '6px', textAlign: 'center' }}>
+                                        Open the in-browser pixel editor with palette-aware tools
+                                    </div>
+                                </div>
+                            )}
 
                             {/* Replace Image Section */}
                             <div style={{ background: '#fff3e0', padding: '15px', borderRadius: '5px', marginBottom: '20px', border: '1px solid #ffcc80' }}>
@@ -560,7 +1064,7 @@ const LogoExplorer = () => {
                                         <option value="none">None (use as-is)</option>
                                     </select>
                                     <span style={{ fontSize: '11px', color: '#666' }}>
-                                        Target: {logos[selectedIndex].width} x {logos[selectedIndex].height}
+                                        Target: {selectedItem.width} x {selectedItem.height}
                                     </span>
                                 </div>
 
@@ -637,9 +1141,9 @@ const LogoExplorer = () => {
                                                     clipPath: `polygon(
                                                         0% 0%, 0% 100%, 100% 100%, 100% 0%, 0% 0%,
                                                         ${(cropX / replacementDimensions.width) * 100}% ${(cropY / replacementDimensions.height) * 100}%,
-                                                        ${(cropX / replacementDimensions.width) * 100}% ${((cropY + logos[selectedIndex].height) / replacementDimensions.height) * 100}%,
-                                                        ${((cropX + logos[selectedIndex].width) / replacementDimensions.width) * 100}% ${((cropY + logos[selectedIndex].height) / replacementDimensions.height) * 100}%,
-                                                        ${((cropX + logos[selectedIndex].width) / replacementDimensions.width) * 100}% ${(cropY / replacementDimensions.height) * 100}%,
+                                                        ${(cropX / replacementDimensions.width) * 100}% ${((cropY + selectedItem.height) / replacementDimensions.height) * 100}%,
+                                                        ${((cropX + selectedItem.width) / replacementDimensions.width) * 100}% ${((cropY + selectedItem.height) / replacementDimensions.height) * 100}%,
+                                                        ${((cropX + selectedItem.width) / replacementDimensions.width) * 100}% ${(cropY / replacementDimensions.height) * 100}%,
                                                         ${(cropX / replacementDimensions.width) * 100}% ${(cropY / replacementDimensions.height) * 100}%
                                                     )`
                                                 }}
@@ -650,8 +1154,8 @@ const LogoExplorer = () => {
                                                     position: 'absolute',
                                                     left: `${(cropX / replacementDimensions.width) * 100}%`,
                                                     top: `${(cropY / replacementDimensions.height) * 100}%`,
-                                                    width: `${(logos[selectedIndex].width / replacementDimensions.width) * 100}%`,
-                                                    height: `${(logos[selectedIndex].height / replacementDimensions.height) * 100}%`,
+                                                    width: `${(selectedItem.width / replacementDimensions.width) * 100}%`,
+                                                    height: `${(selectedItem.height / replacementDimensions.height) * 100}%`,
                                                     border: '2px dashed #fff',
                                                     boxSizing: 'border-box',
                                                     pointerEvents: 'none'
@@ -665,14 +1169,14 @@ const LogoExplorer = () => {
                                 {replacementPreview && resizeMode === 'fit' && (
                                     <div style={{ marginTop: '15px' }}>
                                         <div style={{ fontSize: '12px', color: '#666', marginBottom: '5px' }}>
-                                            Image will be stretched/shrunk to {logos[selectedIndex].width} x {logos[selectedIndex].height}
+                                            Image will be stretched/shrunk to {selectedItem.width} x {selectedItem.height}
                                         </div>
                                         <img
                                             src={replacementPreview}
                                             alt="Replacement preview"
                                             style={{
-                                                width: `${logos[selectedIndex].width}px`,
-                                                height: `${logos[selectedIndex].height}px`,
+                                                width: `${selectedItem.width}px`,
+                                                height: `${selectedItem.height}px`,
                                                 border: '2px solid #4CAF50',
                                                 objectFit: 'fill'
                                             }}
@@ -714,43 +1218,43 @@ const LogoExplorer = () => {
                                         </div>
                                         <div style={{ marginTop: '10px', display: 'flex', gap: '10px' }}>
                                             <button
-                                                onClick={() => handleLoadLocal(true)}
+                                                onClick={() => loadFromDatFile(replaceSuccess.editedFile?.replace('_edit', '_playground') || currentDatFile, true)}
                                                 style={{ padding: '5px 10px' }}
                                             >
-                                                View Edited File
+                                                View Modified File
                                             </button>
                                             <button
-                                                onClick={handleDownloadEdited}
+                                                onClick={handleDownloadModified}
                                                 style={{
                                                     padding: '5px 10px',
-                                                    backgroundColor: '#2196F3',
+                                                    backgroundColor: '#4caf50',
                                                     color: 'white',
                                                     border: 'none',
                                                     borderRadius: '3px',
                                                     cursor: 'pointer'
                                                 }}
                                             >
-                                                Download Edited File
+                                                Download Modified File
                                             </button>
                                         </div>
                                     </div>
                                 )}
                             </div>
 
-                            {logos[selectedIndex].pngBase64 ? (
+                            {selectedItem.pngBase64 ? (
                                 <div style={{ border: '1px solid #ccc', padding: '10px', backgroundColor: 'white' }}>
                                     <h3>Logo Preview</h3>
                                     <img
-                                        src={`data:image/png;base64,${logos[selectedIndex].pngBase64}`}
-                                        alt={`Logo #${logos[selectedIndex].index}`}
+                                        src={`data:image/png;base64,${selectedItem.pngBase64}`}
+                                        alt={`Logo #${selectedItem.index}`}
                                         style={{ maxWidth: '100%', height: 'auto', imageRendering: 'pixelated' }}
                                     />
                                 </div>
-                            ) : logos[selectedIndex].rawBase64 ? (
+                            ) : selectedItem.rawBase64 ? (
                                 <div style={{ border: '1px solid #ccc', padding: '10px' }}>
                                     <h3>Raw Bitmap Viewer</h3>
                                     <p>Could not convert to PNG. Use the controls below to inspect the raw pixel data.</p>
-                                    <RawBitmapViewer base64Data={logos[selectedIndex].rawBase64} />
+                                    <RawBitmapViewer base64Data={selectedItem.rawBase64} />
                                 </div>
                             ) : (
                                 <div style={{ border: '1px solid #ccc', padding: '10px' }}>
@@ -759,13 +1263,21 @@ const LogoExplorer = () => {
                                 </div>
                             )}
                         </div>
-                    ) : (
+                        );
+                    })() : (
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: '#999' }}>
                             Select an item from the list to view details
                         </div>
                     )}
                 </div>
             </div>
+
+            {/* Art Shop Modal */}
+            <ArtShopModal
+                isOpen={artShopOpen}
+                onClose={handleArtShopClose}
+                imageData={artShopImageData}
+            />
         </div>
     );
 };

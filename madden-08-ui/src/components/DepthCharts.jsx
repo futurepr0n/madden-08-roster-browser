@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { playersApi, teamsApi } from '../api';
+import React, { useState, useEffect, useCallback } from 'react';
+import { playersApi, teamsApi, fileApi } from '../api';
 import { PlayerEditor } from './PlayerEditor';
 import { FileRequiredPrompt } from './FileRequiredPrompt';
 
@@ -61,6 +61,12 @@ export function DepthCharts({ currentFile }) {
     const [filter, setFilter] = useState('');
     const [selectedPlayer, setSelectedPlayer] = useState(null);
     const [hoveredPlayer, setHoveredPlayer] = useState(null);
+    const [dataSource, setDataSource] = useState('auto'); // 'auto' | 'dcht' | 'roster'
+
+    // Drag and drop state - direct on-field dragging
+    const [dragState, setDragState] = useState(null); // { position, fromIndex, playerId }
+    const [pendingChanges, setPendingChanges] = useState({}); // { position: [playerIds] }
+    const [saving, setSaving] = useState(false);
 
     useEffect(() => {
         const fetchTeams = async () => {
@@ -87,7 +93,7 @@ export function DepthCharts({ currentFile }) {
             if (!selectedTeam) return;
             try {
                 setLoading(true);
-                const res = await playersApi.getDepthCharts(selectedTeam);
+                const res = await playersApi.getDepthCharts(selectedTeam, dataSource);
                 setDepthChart(res.data);
             } catch (err) {
                 setError("Failed to load depth chart");
@@ -97,7 +103,7 @@ export function DepthCharts({ currentFile }) {
             }
         };
         fetchDepthChart();
-    }, [selectedTeam]);
+    }, [selectedTeam, dataSource]);
 
     const getFieldPositions = () => {
         switch (formation) {
@@ -124,10 +130,109 @@ export function DepthCharts({ currentFile }) {
     };
 
     const handlePlayerUpdate = () => {
-        playersApi.getDepthCharts(selectedTeam).then(res => {
+        playersApi.getDepthCharts(selectedTeam, dataSource).then(res => {
             setDepthChart(res.data);
         });
     };
+
+    // Get effective player order for a position (with pending changes applied)
+    const getEffectiveOrder = useCallback((position, originalPlayers) => {
+        if (pendingChanges[position]) {
+            // Reorder based on pending changes
+            const orderMap = new Map(pendingChanges[position].map((id, idx) => [id, idx]));
+            return [...originalPlayers].sort((a, b) => {
+                const aIdx = orderMap.get(a.player.id) ?? 999;
+                const bIdx = orderMap.get(b.player.id) ?? 999;
+                return aIdx - bIdx;
+            });
+        }
+        return originalPlayers;
+    }, [pendingChanges]);
+
+    // Drag handlers for direct on-field dragging
+    const handleDragStart = useCallback((e, position, index, playerId) => {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', JSON.stringify({ position, index, playerId }));
+        setDragState({ position, fromIndex: index, playerId });
+    }, []);
+
+    const handleDragOver = useCallback((e, position, toIndex) => {
+        e.preventDefault();
+        if (!dragState || dragState.position !== position) return;
+        e.dataTransfer.dropEffect = 'move';
+    }, [dragState]);
+
+    const handleDrop = useCallback((e, position, toIndex, players) => {
+        e.preventDefault();
+        if (!dragState || dragState.position !== position) return;
+
+        const fromIndex = dragState.fromIndex;
+        if (fromIndex === toIndex) {
+            setDragState(null);
+            return;
+        }
+
+        // Get current order (either from pending changes or original)
+        const currentOrder = pendingChanges[position]
+            ? pendingChanges[position]
+            : players.map(p => p.player.id);
+
+        // Reorder
+        const newOrder = [...currentOrder];
+        const [moved] = newOrder.splice(fromIndex, 1);
+        newOrder.splice(toIndex, 0, moved);
+
+        setPendingChanges(prev => ({
+            ...prev,
+            [position]: newOrder
+        }));
+
+        setDragState(null);
+    }, [dragState, pendingChanges]);
+
+    const handleDragEnd = useCallback(() => {
+        setDragState(null);
+    }, []);
+
+    // Check if there are any pending changes
+    const hasChanges = Object.keys(pendingChanges).length > 0;
+
+    // Save all pending depth chart changes
+    const handleSaveAllChanges = useCallback(async () => {
+        if (!hasChanges || !selectedTeam) return;
+
+        setSaving(true);
+        try {
+            // Save each position's changes
+            for (const [position, playerOrder] of Object.entries(pendingChanges)) {
+                await playersApi.updateDepthChart(selectedTeam, position, playerOrder);
+            }
+
+            // Reload depth chart data
+            const res = await playersApi.getDepthCharts(selectedTeam, dataSource);
+            setDepthChart(res.data);
+            setPendingChanges({});
+        } catch (err) {
+            setError(`Failed to save depth chart: ${err.message}`);
+        } finally {
+            setSaving(false);
+        }
+    }, [hasChanges, selectedTeam, pendingChanges, dataSource]);
+
+    // Discard pending changes
+    const handleDiscardChanges = useCallback(() => {
+        setPendingChanges({});
+    }, []);
+
+    // Save file after depth chart changes
+    const handleSaveFile = useCallback(async () => {
+        try {
+            await fileApi.save();
+            alert('Changes saved to file!');
+        } catch (err) {
+            alert(`Error saving file: ${err.message}`);
+        }
+    }, []);
 
     if (loading && !depthChart) return <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center' }}>Loading Depth Charts...</div>;
     if (error) return <div className="glass-panel" style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-error)' }}>{error}</div>;
@@ -143,7 +248,13 @@ export function DepthCharts({ currentFile }) {
             <div style={{ display: 'flex', gap: '1rem', marginBottom: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
                 <select
                     value={selectedTeam}
-                    onChange={(e) => setSelectedTeam(e.target.value)}
+                    onChange={(e) => {
+                        if (hasChanges) {
+                            if (!confirm('You have unsaved changes. Discard them?')) return;
+                            setPendingChanges({});
+                        }
+                        setSelectedTeam(e.target.value);
+                    }}
                     style={{
                         padding: '0.5rem',
                         background: 'rgba(0,0,0,0.2)',
@@ -182,6 +293,48 @@ export function DepthCharts({ currentFile }) {
                     </button>
                 </div>
 
+                {/* Data Source Toggle */}
+                <div style={{ display: 'flex', gap: '0.5rem', background: 'rgba(0,0,0,0.2)', borderRadius: '6px', padding: '0.25rem', alignItems: 'center' }}>
+                    <span style={{ padding: '0 0.5rem', fontSize: '0.8rem', color: 'var(--text-dim)' }}>Source:</span>
+                    <button
+                        className={`btn ${dataSource === 'auto' ? '' : 'btn-secondary'}`}
+                        onClick={() => {
+                            if (hasChanges && !confirm('You have unsaved changes. Discard them?')) return;
+                            setPendingChanges({});
+                            setDataSource('auto');
+                        }}
+                        style={{ padding: '0.5rem 0.75rem', fontSize: '0.85rem' }}
+                        title="Use DCHT table if available, otherwise fall back to roster"
+                    >
+                        Auto
+                    </button>
+                    <button
+                        className={`btn ${dataSource === 'dcht' ? '' : 'btn-secondary'}`}
+                        onClick={() => {
+                            if (hasChanges && !confirm('You have unsaved changes. Discard them?')) return;
+                            setPendingChanges({});
+                            setDataSource('dcht');
+                        }}
+                        style={{ padding: '0.5rem 0.75rem', fontSize: '0.85rem' }}
+                        title="Use depth chart table (DCHT) data"
+                        disabled={!depthChart?.hasDchtData}
+                    >
+                        Depth Chart
+                    </button>
+                    <button
+                        className={`btn ${dataSource === 'roster' ? '' : 'btn-secondary'}`}
+                        onClick={() => {
+                            if (hasChanges && !confirm('You have unsaved changes. Discard them?')) return;
+                            setPendingChanges({});
+                            setDataSource('roster');
+                        }}
+                        style={{ padding: '0.5rem 0.75rem', fontSize: '0.85rem' }}
+                        title="Show all players from roster sorted by OVR"
+                    >
+                        Full Roster
+                    </button>
+                </div>
+
                 <input
                     type="text"
                     placeholder="Search players..."
@@ -197,7 +350,64 @@ export function DepthCharts({ currentFile }) {
                         minWidth: '200px'
                     }}
                 />
+
+                <button
+                    className="btn btn-secondary"
+                    onClick={handleSaveFile}
+                    style={{ padding: '0.5rem 1rem' }}
+                    title="Save all changes to disk"
+                >
+                    💾 Save to Disk
+                </button>
             </div>
+
+            {depthChart?.source === 'dcht' && (
+                <div style={{
+                    background: 'rgba(34, 197, 94, 0.1)',
+                    border: '1px solid rgba(34, 197, 94, 0.3)',
+                    borderRadius: '6px',
+                    padding: '0.5rem 0.75rem',
+                    marginBottom: '1rem',
+                    fontSize: '0.8rem',
+                    color: '#22c55e',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                }}>
+                    <span>💡</span>
+                    <span>Using DCHT table. Drag players to reorder depth chart. Click to view/edit player details.</span>
+                </div>
+            )}
+            {depthChart?.source === 'roster' && depthChart?.hasDchtData && (
+                <div style={{
+                    background: 'rgba(59, 130, 246, 0.1)',
+                    border: '1px solid rgba(59, 130, 246, 0.3)',
+                    borderRadius: '6px',
+                    padding: '0.5rem 0.75rem',
+                    marginBottom: '1rem',
+                    fontSize: '0.8rem',
+                    color: '#3b82f6',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.5rem'
+                }}>
+                    <span>📋</span>
+                    <span>Showing full roster sorted by OVR. Drag-and-drop disabled. Switch to "Depth Chart" or "Auto" to edit positions.</span>
+                </div>
+            )}
+            {depthChart?.source === 'roster' && !depthChart?.hasDchtData && (
+                <div style={{
+                    background: 'rgba(234, 179, 8, 0.1)',
+                    border: '1px solid rgba(234, 179, 8, 0.3)',
+                    borderRadius: '6px',
+                    padding: '0.5rem 0.75rem',
+                    marginBottom: '1rem',
+                    fontSize: '0.8rem',
+                    color: '#eab308'
+                }}>
+                    This file does not have depth chart data (DCHT table). Players are sorted by OVR.
+                </div>
+            )}
 
             <div style={{
                 flex: 1,
@@ -218,8 +428,12 @@ export function DepthCharts({ currentFile }) {
 
                 {positions.map(position => {
                     const posData = fieldPositions[position];
-                    const positionPlayers = depthChart?.positions[position] || [];
-                    const filteredPlayers = filterPlayers(positionPlayers);
+                    const originalPlayers = depthChart?.positions[position] || [];
+                    const effectivePlayers = getEffectiveOrder(position, originalPlayers);
+                    const filteredPlayers = filterPlayers(effectivePlayers);
+                    const hasPendingChange = !!pendingChanges[position];
+                    // Can only drag when using DCHT source and there are multiple players
+                    const canDrag = depthChart?.source === 'dcht' && filteredPlayers.length > 1;
 
                     if (filteredPlayers.length === 0) return null;
 
@@ -234,11 +448,11 @@ export function DepthCharts({ currentFile }) {
                                 display: 'flex',
                                 flexDirection: 'column',
                                 alignItems: 'center',
-                                zIndex: 10
+                                zIndex: dragState?.position === position ? 100 : 10
                             }}
                         >
                             <div style={{
-                                background: 'rgba(0,0,0,0.8)',
+                                background: hasPendingChange ? 'rgba(234, 179, 8, 0.9)' : 'rgba(0,0,0,0.8)',
                                 color: 'white',
                                 padding: '0.25rem 0.5rem',
                                 borderRadius: '4px',
@@ -248,54 +462,90 @@ export function DepthCharts({ currentFile }) {
                                 whiteSpace: 'nowrap'
                             }}>
                                 {position}
+                                {hasPendingChange && ' *'}
                             </div>
 
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                                {filteredPlayers.slice(0, 3).map((item, index) => (
-                                    <div
-                                        key={item.player.id}
-                                        onClick={() => handlePlayerClick(item.player)}
-                                        onMouseEnter={() => setHoveredPlayer(item.player)}
-                                        onMouseLeave={() => setHoveredPlayer(null)}
-                                        style={{
-                                            background: 'rgba(0,0,0,0.9)',
-                                            color: 'white',
-                                            padding: '0.5rem',
-                                            borderRadius: '6px',
-                                            fontSize: '0.8rem',
-                                            minWidth: '120px',
-                                            cursor: 'pointer',
-                                            transition: 'transform 0.2s, box-shadow 0.2s',
-                                            border: index === 0 ? '2px solid #22c55e' : '1px solid rgba(255,255,255,0.1)'
-                                        }}
-                                        onMouseOver={(e) => {
-                                            e.currentTarget.style.transform = 'scale(1.05)';
-                                            e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
-                                        }}
-                                        onMouseOut={(e) => {
-                                            e.currentTarget.style.transform = 'scale(1)';
-                                            e.currentTarget.style.boxShadow = 'none';
-                                        }}
-                                    >
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
-                                            <span style={{ fontWeight: 'bold' }}>{item.player.firstName.charAt(0)}. {item.player.lastName}</span>
-                                            <span style={{
-                                                fontSize: '1rem',
+                                {filteredPlayers.slice(0, 3).map((item, index) => {
+                                    const isDragging = dragState?.playerId === item.player.id;
+                                    const isDropTarget = dragState && dragState.position === position && dragState.fromIndex !== index;
+
+                                    return (
+                                        <div
+                                            key={item.player.id}
+                                            draggable={canDrag}
+                                            onDragStart={(e) => canDrag && handleDragStart(e, position, index, item.player.id)}
+                                            onDragOver={(e) => canDrag && handleDragOver(e, position, index)}
+                                            onDrop={(e) => canDrag && handleDrop(e, position, index, effectivePlayers)}
+                                            onDragEnd={handleDragEnd}
+                                            onClick={() => handlePlayerClick(item.player)}
+                                            onMouseEnter={() => !dragState && setHoveredPlayer(item.player)}
+                                            onMouseLeave={() => setHoveredPlayer(null)}
+                                            style={{
+                                                background: isDragging
+                                                    ? 'rgba(59, 130, 246, 0.8)'
+                                                    : 'rgba(0,0,0,0.9)',
+                                                color: 'white',
+                                                padding: '0.5rem',
+                                                borderRadius: '6px',
+                                                fontSize: '0.8rem',
+                                                minWidth: '120px',
+                                                cursor: canDrag ? 'grab' : 'pointer',
+                                                transition: 'transform 0.2s, box-shadow 0.2s, border-color 0.2s',
+                                                border: isDropTarget
+                                                    ? '2px dashed #3b82f6'
+                                                    : '1px solid rgba(255,255,255,0.15)',
+                                                opacity: isDragging ? 0.5 : 1,
+                                                userSelect: 'none',
+                                                position: 'relative'
+                                            }}
+                                            onMouseOver={(e) => {
+                                                if (!dragState) {
+                                                    e.currentTarget.style.transform = 'scale(1.05)';
+                                                    e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.3)';
+                                                }
+                                            }}
+                                            onMouseOut={(e) => {
+                                                e.currentTarget.style.transform = 'scale(1)';
+                                                e.currentTarget.style.boxShadow = 'none';
+                                            }}
+                                        >
+                                            {/* Depth indicator badge */}
+                                            <div style={{
+                                                position: 'absolute',
+                                                top: '-6px',
+                                                left: '-6px',
+                                                width: '18px',
+                                                height: '18px',
+                                                borderRadius: '50%',
+                                                background: index === 0 ? '#22c55e' : 'rgba(100,100,100,0.8)',
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                justifyContent: 'center',
+                                                fontSize: '0.6rem',
                                                 fontWeight: 'bold',
-                                                color: getOvrColor(item.player.attributes.ovr)
+                                                color: index === 0 ? 'black' : 'white',
+                                                border: '1px solid rgba(255,255,255,0.2)'
                                             }}>
-                                                {item.player.attributes.ovr}
-                                            </span>
+                                                {index + 1}
+                                            </div>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.25rem' }}>
+                                                <span style={{ fontWeight: 'bold' }}>{item.player.firstName.charAt(0)}. {item.player.lastName}</span>
+                                                <span style={{
+                                                    fontSize: '1rem',
+                                                    fontWeight: 'bold',
+                                                    color: getOvrColor(item.player.attributes.ovr)
+                                                }}>
+                                                    {item.player.attributes.ovr}
+                                                </span>
+                                            </div>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: 'rgba(255,255,255,0.7)' }}>
+                                                <span>#{item.player.jerseyNumber}</span>
+                                                <span>{item.player.age}yo</span>
+                                            </div>
                                         </div>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.7rem', color: 'rgba(255,255,255,0.7)' }}>
-                                            <span>#{item.player.jerseyNumber}</span>
-                                            <span>{item.player.age}yo</span>
-                                        </div>
-                                        <div style={{ fontSize: '0.65rem', color: 'rgba(255,255,255,0.5)', marginTop: '0.25rem' }}>
-                                            {item.depthLabel}
-                                        </div>
-                                    </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         </div>
                     );
@@ -341,6 +591,48 @@ export function DepthCharts({ currentFile }) {
                     onClose={() => setSelectedPlayer(null)}
                     onUpdate={handlePlayerUpdate}
                 />
+            )}
+
+            {/* Floating Save Bar - appears when there are pending changes */}
+            {hasChanges && (
+                <div style={{
+                    position: 'fixed',
+                    bottom: '2rem',
+                    left: '50%',
+                    transform: 'translateX(-50%)',
+                    background: 'rgba(0,0,0,0.95)',
+                    border: '2px solid #eab308',
+                    borderRadius: '12px',
+                    padding: '1rem 1.5rem',
+                    zIndex: 1000,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '1rem',
+                    boxShadow: '0 8px 32px rgba(0,0,0,0.5)'
+                }}>
+                    <span style={{ color: '#eab308', fontWeight: 'bold' }}>
+                        {Object.keys(pendingChanges).length} position{Object.keys(pendingChanges).length > 1 ? 's' : ''} modified
+                    </span>
+                    <button
+                        onClick={handleDiscardChanges}
+                        className="btn btn-secondary"
+                        style={{ padding: '0.5rem 1rem' }}
+                        disabled={saving}
+                    >
+                        Discard
+                    </button>
+                    <button
+                        onClick={handleSaveAllChanges}
+                        className="btn"
+                        style={{
+                            padding: '0.5rem 1rem',
+                            background: '#22c55e'
+                        }}
+                        disabled={saving}
+                    >
+                        {saving ? 'Saving...' : 'Save Changes'}
+                    </button>
+                </div>
             )}
         </div>
         )
