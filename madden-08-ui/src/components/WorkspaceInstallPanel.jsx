@@ -9,11 +9,23 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
     const [busy, setBusy] = useState(false);
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
+    const [check, setCheck] = useState(null);       // { issues, errors, warnings } or { unavailable: message }
 
+    const runCheck = async () => {
+        try { setCheck(await modkitApi.check()); }
+        catch (e) { setCheck({ unavailable: e.response?.data?.error || e.message }); }
+    };
     const load = async () => {
         setError(null);
         try { setPreview(await modkitApi.preview()); }
         catch (e) { setError(e.response?.data?.error || e.message); }
+        await runCheck();
+    };
+    const applyFix = async (ids) => {
+        setBusy(true); setError(null);
+        try { setCheck(await modkitApi.fix(ids)); setPreview(await modkitApi.preview()); }
+        catch (e) { setError(e.response?.data?.error || e.message); }
+        finally { setBusy(false); }
     };
     useEffect(() => { if (currentWorkspace) load(); }, [currentWorkspace]);
 
@@ -37,7 +49,7 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
     if (!preview) return <div className="glass-panel" style={{ padding: '1rem' }}>{error || 'Checking workspace…'}</div>;
 
     const box = { padding: '0.75rem 1rem', borderRadius: '6px', border: '1px solid var(--glass-border)', marginBottom: '0.75rem' };
-    const nothing = preview.files.length === 0;
+    const nothing = preview.files.length === 0 && !preview.rosterUnsaved;   // unsaved roster edits are saved on install
     return (
         <div className="glass-panel" style={{ padding: '1rem', maxWidth: 900, overflow: 'auto', height: '100%' }}>
             <h2 style={{ marginTop: 0 }}>Install to Game</h2>
@@ -47,7 +59,35 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
             </div>
 
             <div style={box}>
+                <b>Check</b> <button className="btn btn-secondary" style={{ padding: '0.1rem 0.5rem', fontSize: '0.75rem' }} disabled={busy} onClick={runCheck}>Re-run</button>
+                {!check ? <div style={{ opacity: 0.8 }}>Checking…</div>
+                    : check.unavailable ? <div style={{ opacity: 0.8 }}>{check.unavailable}</div>
+                    : check.issues.length === 0 ? <div style={{ color: '#22c55e' }}>Teams, head coaches and playbooks are consistent.</div>
+                    : Object.entries(check.issues.reduce((g, i) => ((g[i.kind] = g[i.kind] || []).push(i), g), {})).map(([kind, items]) => {
+                        const fixable = items.filter(i => i.fix).map(i => i.id);
+                        return (
+                            <div key={kind} style={{ marginTop: '0.5rem' }}>
+                                <div style={{ fontWeight: 600, color: { error: '#ef4444', warning: '#eab308', info: '#60a5fa' }[items[0].severity] }}>
+                                    {{ error: 'Error', warning: 'Warning', info: 'Info' }[items[0].severity]}: {kind} ({items.length})
+                                    {fixable.length > 1 && <button className="btn btn-secondary" style={{ marginLeft: '0.5rem', padding: '0.1rem 0.5rem', fontSize: '0.75rem' }} disabled={busy}
+                                        onClick={() => window.confirm(`Apply ${fixable.length} fixes of this kind to the open roster?`) && applyFix(fixable)}>Fix all</button>}
+                                </div>
+                                <ul style={{ margin: '0.25rem 0', fontSize: '0.85rem' }}>
+                                    {items.map(i => (
+                                        <li key={i.id}>{i.message}{' '}
+                                            {i.fix && <button className="btn btn-secondary" style={{ padding: '0 0.4rem', fontSize: '0.7rem' }} disabled={busy} onClick={() => applyFix([i.id])}>Fix</button>}
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
+                        );
+                    })}
+                {check?.issues?.length > 0 && <div style={{ fontSize: '0.8rem', opacity: 0.8, marginTop: '0.25rem' }}>Fixes change the open roster (they're installed with it). Warnings can be left as they are if your mod intends them.</div>}
+            </div>
+
+            <div style={box}>
                 <b>Changed in this workspace ({preview.files.length})</b>
+                {preview.rosterUnsaved && <div style={{ color: '#eab308' }}>The open roster has unsaved edits (e.g. fixes from Check); Install saves them first.</div>}
                 {nothing ? <div style={{ opacity: 0.8 }}>Nothing has changed since the workspace was created.</div> : (
                     <ul style={{ margin: '0.25rem 0' }}>
                         {preview.files.map(f => <li key={f}>{f}{preview.notInstalled.includes(f) && <span style={{ color: '#eab308' }}> — not in the game folder, won't be installed</span>}</li>)}
@@ -78,8 +118,10 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
             )}
 
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <button className="btn" disabled={busy || nothing || !preview.targetExists}
-                    onClick={() => run(() => modkitApi.install(), 'Install this workspace into the game? Replaced files are backed up.')}>
+                <button className="btn" disabled={busy || nothing || !preview.targetExists || (check?.errors > 0)}
+                    title={check?.errors > 0 ? 'Fix the errors in Check first' : ''}
+                    onClick={() => run(() => modkitApi.install(),
+                        (check?.warnings > 0 ? `The check reports ${check.warnings} warning(s). ` : '') + 'Install this workspace into the game? Replaced files are backed up.')}>
                     Install to Game
                 </button>
                 <button className="btn btn-secondary" disabled={busy || preview.installCount === 0}

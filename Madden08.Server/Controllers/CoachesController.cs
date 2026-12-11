@@ -9,9 +9,11 @@ namespace Madden08.Server.Controllers;
 public class CoachesController : ControllerBase
 {
     private readonly MaddenService _maddenService;
+    private readonly WorkspaceService _workspaces;
 
-    public CoachesController(MaddenService maddenService)
+    public CoachesController(MaddenService maddenService, WorkspaceService workspaces)
     {
+        _workspaces = workspaces;
         _maddenService = maddenService;
     }
 
@@ -53,10 +55,16 @@ public class CoachesController : ControllerBase
     [HttpGet("metadata")]
     public IActionResult GetMetadata()
     {
+        // Playbooks by their in-game names (PLAB) from the workspace's DB_TEMPLATES, else Documents; enum labels otherwise.
+        var dbt = _workspaces.HasActiveWorkspace && System.IO.File.Exists(Path.Combine(_workspaces.WorkspaceDirectory!, "DB_TEMPLATES.dat"))
+            ? Path.Combine(_workspaces.WorkspaceDirectory!, "DB_TEMPLATES.dat") : PlaybookService.DefaultDbTemplatesPath;
+        var catalog = Madden08.Server.Services.Playbook.PlaybookCatalog.LoadCached(dbt);
+        (Dictionary<string, int> Offense, Dictionary<string, int> Defense)? playbookOptions =
+            catalog == null ? null : Madden08.Server.Services.Playbook.CoachPlaybookOptions.FromCatalog(catalog);
         return Ok(new CoachMetadata
         {
-            OffensivePlaybooks = GetEnumDisplayNames<OffensivePlaybook>(),
-            DefensivePlaybooks = GetEnumDisplayNames<DefensivePlaybook>(),
+            OffensivePlaybooks = playbookOptions?.Offense ?? GetEnumDisplayNames<OffensivePlaybook>(),
+            DefensivePlaybooks = playbookOptions?.Defense ?? GetEnumDisplayNames<DefensivePlaybook>(),
             CoachPositions = GetEnumDisplayNames<CoachPosition>(),
             DefenseBaseFormations = GetEnumDisplayNames<DefenseBaseFormation>()
         });

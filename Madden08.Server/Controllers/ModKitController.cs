@@ -1,5 +1,6 @@
 using Madden08.Server.Services;
 using Madden08.Server.Services.ModKit;
+using Madden08.Server.Services.Playbook;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Madden08.Server.Controllers;
@@ -50,6 +51,7 @@ public class ModKitController : ControllerBase
             rosterTargets = m.RosterTargets,
             targetMismatch = Directory.Exists(target) ? ModInstaller.TargetMismatch(target, m) : [],
             warnings = _roster.IsDirty ? [.. set.Warnings, "The open roster has unsaved edits; they will be saved when you install."] : set.Warnings,
+            rosterUnsaved = _roster.IsDirty,
             hasOriginals = Directory.Exists(Path.Combine(target, ModInstaller.OriginalsDir)),
             installCount = Directory.Exists(Path.Combine(target, ModInstaller.InstallsDir))
                 ? Directory.GetDirectories(Path.Combine(target, ModInstaller.InstallsDir)).Length : 0
@@ -92,6 +94,69 @@ public class ModKitController : ControllerBase
     }
 
     public record UndoRequest(string? TargetDir, bool Force = false);
+
+    List<LinkIssue> RunCheck()
+    {
+        var dir = _workspaces.HasActiveWorkspace ? _workspaces.WorkspaceDirectory! : null;
+        var dbt = dir != null && System.IO.File.Exists(Path.Combine(dir, "DB_TEMPLATES.dat"))
+            ? Path.Combine(dir, "DB_TEMPLATES.dat") : PlaybookService.DefaultDbTemplatesPath;
+        var gamedata = dir != null && System.IO.File.Exists(Path.Combine(dir, "GAMEDATA.dat"))
+            ? Path.Combine(dir, "GAMEDATA.dat") : PlaybookService.DefaultGameDataTarget;
+        var catalog = PlaybookCatalog.LoadCached(dbt);
+        ISet<int>? valid = null;
+        string? entriesError = null;
+        if (!System.IO.File.Exists(gamedata)) entriesError = $"not found: {gamedata}";
+        else
+            try { valid = LinkInputs.ValidGameDataEntriesCached(gamedata); }
+            catch (Exception ex) { entriesError = ex.Message; }
+        var (teams, coaches) = _roster.Execute(api => LinkInputs.FromRoster(api));
+        return LinkChecker.Check(teams, coaches, catalog, valid, entriesError);
+    }
+
+    /// <summary>Consistency check of teams, head coaches and playbooks in the open roster.</summary>
+    [HttpGet("check")]
+    public IActionResult Check()
+    {
+        if (!_roster.IsOpen) return Conflict(new { error = "Open a roster first (the check reads its teams and coaches)." });
+        var issues = RunCheck();
+        return Ok(new { issues, errors = issues.Count(i => i.Severity == "error"), warnings = issues.Count(i => i.Severity == "warning") });
+    }
+
+    public record FixRequest(List<string> Ids);
+
+    /// <summary>Applies the suggested fix of each chosen issue to the open roster (marks it edited), then re-checks.</summary>
+    [HttpPost("check/fix")]
+    public IActionResult Fix([FromBody] FixRequest req)
+    {
+        if (!_roster.IsOpen) return Conflict(new { error = "Open a roster first." });
+        var fixes = RunCheck().Where(i => req.Ids.Contains(i.Id) && i.Fix != null).Select(i => i.Fix!).ToList();
+        foreach (var f in fixes)
+        {
+            if (f.Target == "team")
+            {
+                _roster.Execute(api =>
+                {
+                    var rows = api.GetTableRecords("TEAM");
+                    // Raw write: the Team domain record doesn't map TOPB/TDPB, so a later team save can't overwrite it.
+                    int row = Enumerable.Range(0, rows.Count).FirstOrDefault(i => Convert.ToInt32(rows[i]["TGID"]) == f.CoachRecord, -1);
+                    return row >= 0 && api.SetFieldValue("TEAM", f.Side == "offense" ? "TOPB" : "TDPB", row, f.Value);
+                });
+                _roster.MarkDirty();
+            }
+            else
+            {
+                // HeadCoach.Record and Coach.Record are both the COCH row index (neither filters deleted rows).
+                var coach = _roster.Execute(api => api.Coaches.FirstOrDefault(c => c.Record == f.CoachRecord));
+                if (coach == null) continue;
+                var strategy = f.Side == "offense"
+                    ? coach.Strategy with { OffensePlaybook = (Madden08.API.Domain.Coach.OffensivePlaybook)f.Value }
+                    : coach.Strategy with { DefensePlaybook = (Madden08.API.Domain.Coach.DefensivePlaybook)f.Value };
+                _roster.Update(coach.WithStrategy(strategy));
+            }
+        }
+        var issues = RunCheck();
+        return Ok(new { applied = fixes.Count, issues, errors = issues.Count(i => i.Severity == "error"), warnings = issues.Count(i => i.Severity == "warning") });
+    }
 
     [HttpPost("undo")]
     public IActionResult Undo([FromBody] UndoRequest? req = null)

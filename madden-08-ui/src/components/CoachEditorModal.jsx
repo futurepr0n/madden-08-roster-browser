@@ -1,6 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { useForm, FormProvider } from 'react-hook-form';
+
 import { coachesApi, teamsApi } from '../api';
+
+// Playbook dropdown options (in-game names from the server). A current value that isn't in the list is kept
+// as "Unknown playbook N" so saving never silently changes it.
+function playbookOptions(map, current) {
+    const entries = Object.entries(map || {});
+    if (current !== undefined && current !== null && !entries.some(([, v]) => v === current))
+        entries.unshift([`Unknown playbook ${current}`, current]);
+    return entries;
+}
 
 export function CoachEditorModal({ coach, onClose, onUpdate }) {
     const methods = useForm({ defaultValues: coach });
@@ -133,7 +143,7 @@ export function CoachEditorModal({ coach, onClose, onUpdate }) {
                                         <div>
                                             <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-muted)' }}>Offensive Playbook</label>
                                             <select {...methods.register('strategy.offensePlaybook', { valueAsNumber: true })} style={{ width: '100%', padding: '0.5rem', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: '6px' }}>
-                                                {Object.entries(metadata.OffensivePlaybooks || {}).map(([label, value]) => (
+                                                {playbookOptions(metadata.OffensivePlaybooks, coach?.strategy?.offensePlaybook).map(([label, value]) => (
                                                     <option key={value} value={value}>{label}</option>
                                                 ))}
                                             </select>
@@ -158,7 +168,7 @@ export function CoachEditorModal({ coach, onClose, onUpdate }) {
                                         <div>
                                             <label style={{ display: 'block', marginBottom: '0.5rem', color: 'var(--text-muted)' }}>Defensive Playbook</label>
                                             <select {...methods.register('strategy.defensePlaybook', { valueAsNumber: true })} style={{ width: '100%', padding: '0.5rem', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: '6px' }}>
-                                                {Object.entries(metadata.DefensivePlaybooks || {}).map(([label, value]) => (
+                                                {playbookOptions(metadata.DefensivePlaybooks, coach?.strategy?.defensePlaybook).map(([label, value]) => (
                                                     <option key={value} value={value}>{label}</option>
                                                 ))}
                                             </select>
