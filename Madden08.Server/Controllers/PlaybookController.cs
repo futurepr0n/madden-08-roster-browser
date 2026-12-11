@@ -776,6 +776,20 @@ public class PlaybookController : ControllerBase
     /// <summary>
     /// Updates positions for a formation.
     /// </summary>
+    /// <summary>Formation families with their sets (PBST -> SETL) and slot positions.</summary>
+    [HttpGet("entry/{index:int}/formation-sets")]
+    public IActionResult GetFormationSets(int index) => Ok(new { families = _playbookService.GetFormationSets(index) });
+
+    /// <summary>Moves players in one formation set (SETL); rejects moves that leave the field.</summary>
+    [HttpPut("entry/{index:int}/sets/{setlId:int}/positions")]
+    public IActionResult UpdateSetPositions(int index, int setlId, [FromBody] UpdatePositionsRequestDto request)
+    {
+        var positions = request.Positions.Select(p => new SlotPositionUpdate { Slot = p.Slot, X = p.X, Y = p.Y }).ToList();
+        var result = _playbookService.UpdateSetPositions(index, setlId, positions);
+        if (!result.Success) return BadRequest(new { error = result.Error });
+        return Ok(result);
+    }
+
     [HttpPut("entry/{index:int}/formations/{formationId:int}/positions")]
     public IActionResult UpdateFormationPositions(int index, int formationId, [FromBody] UpdatePositionsRequestDto request)
     {

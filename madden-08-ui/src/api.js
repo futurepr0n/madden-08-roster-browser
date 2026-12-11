@@ -293,6 +293,18 @@ export const playbookApi = {
   },
 
   // Update formation positions
+  // Formation families -> sets (PBST/SETL) with positions; sets are what the game lines up from
+  getFormationSets: async (entryIndex) => {
+    const res = await api.get(`/playbook/entry/${entryIndex}/formation-sets`);
+    return res.data;
+  },
+
+  // Move players in one formation set (rejects moves that would leave the field)
+  updateSetPositions: async (entryIndex, setlId, positions) => {
+    const res = await api.put(`/playbook/entry/${entryIndex}/sets/${setlId}/positions`, { positions });
+    return res.data;
+  },
+
   updateFormationPositions: async (entryIndex, formationId, positions) => {
     const res = await api.put(`/playbook/entry/${entryIndex}/formations/${formationId}/positions`, {
       positions
