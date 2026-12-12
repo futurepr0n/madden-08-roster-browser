@@ -205,4 +205,65 @@ public class GamepadStyleApplierTests
         s1 = TerfReader.Read(Path.Combine(ws, "STADATA.dat"));
         for (int i = 0; i < s0.Count; i++) CollectionAssert.AreEqual(s0[i].Data, s1[i].Data, $"entry {i}");
     }
+
+    [TestMethod]
+    public void InstallLookup_PrefersData0_SameAsWorkspaceFiles()
+    {
+        var install = Tmp();
+        foreach (var d in new[] { "data0", "data1" }) { Directory.CreateDirectory(Path.Combine(install, d)); File.WriteAllText(Path.Combine(install, d, "X.dat"), d); }
+        var m = new WorkspaceManifest { Id = "t", GameInstallDir = install };
+        var a = GamepadStyleApplier.InstallFile(install, "X.dat");
+        Assert.AreEqual(Path.Combine(install, "data0", "X.dat"), a);
+        Assert.AreEqual(a, WorkspaceFiles.SourceOf(m, "X.dat", "install"));
+    }
+
+    [TestMethod]
+    public void Apply_RefusedByWriteGuard_WritesNothing()
+    {
+        var src = MakeSourceDir(); var (ws, m) = MakeWorkspace(src, Files);
+        var before = Files.Select(f => Sha(Path.Combine(ws, f))).ToArray();
+        var old = GameWriteGuard.Default;
+        GameWriteGuard.Default = new GameWriteGuard(() => new GameFolders(null, null, Path.Combine(Tmp(), "elsewhere")));
+        try
+        {
+            Assert.ThrowsException<UnauthorizedAccessException>(() => GamepadStyleApplier.Apply(ws, m, GamepadStyle.PlayStation, null, NoGame()));
+        }
+        finally { GameWriteGuard.Default = old; }
+        CollectionAssert.AreEqual(before, Files.Select(f => Sha(Path.Combine(ws, f))).ToArray());
+    }
+
+    [TestMethod]
+    public void Apply_CorruptCustomPng_WritesNothing()
+    {
+        var src = MakeSourceDir();
+        var install = Tmp(); Directory.CreateDirectory(Path.Combine(install, "data1"));
+        File.Copy(Path.Combine(src, "UIS_LIB_CONTROLLER_ICONS.dat"), Path.Combine(install, "data1", "UIS_LIB_CONTROLLER_ICONS.dat"));
+        var (ws, m) = MakeWorkspace(src, "STADATA.dat", "UIS_LIB_COMMON.dat", "UIS_LIB_FRONT_END.dat");
+        var custom = Path.Combine(ws, GamepadStyleApplier.CustomDirName); Directory.CreateDirectory(custom);
+        File.WriteAllBytes(Path.Combine(custom, "3.png"), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        var before = new[] { "STADATA.dat", "UIS_LIB_COMMON.dat", "UIS_LIB_FRONT_END.dat" }.Select(f => Sha(Path.Combine(ws, f))).ToArray();
+        Assert.ThrowsException<SixLabors.ImageSharp.UnknownImageFormatException>(() =>
+            GamepadStyleApplier.Apply(ws, m, GamepadStyle.Custom, custom, new GameFolders(install, null, Tmp())));
+        Assert.IsFalse(File.Exists(Path.Combine(ws, "UIS_LIB_CONTROLLER_ICONS.dat")), "install copy must not be left behind");
+        Assert.IsFalse(m.Origins.ContainsKey("UIS_LIB_CONTROLLER_ICONS.dat"));
+        CollectionAssert.AreEqual(before, new[] { "STADATA.dat", "UIS_LIB_COMMON.dat", "UIS_LIB_FRONT_END.dat" }.Select(f => Sha(Path.Combine(ws, f))).ToArray());
+    }
+
+    [TestMethod]
+    public void Apply_AtlasEqualsOneBatch()
+    {
+        var src = MakeSourceDir(); var (ws, m) = MakeWorkspace(src, "STADATA.dat");
+        GamepadStyleApplier.Apply(ws, m, GamepadStyle.PlayStation, null, NoGame());
+        var place = GamepadPlaces.All.First(p => p.File == "STADATA.dat" && p.Kind == "atlas");
+        var entry = place.Entries[0];
+        var expected = MmapAtlas.Parse(TerfReader.Read(Path.Combine(src, "STADATA.dat"))[entry].Data);
+        var icons = IconSets.Load(GamepadStyle.PlayStation, ws, null);
+        try
+        {
+            var frames = place.Buttons.Where(b => icons.ContainsKey(b) && b - 1 < expected.Frames.Count).ToDictionary(b => b - 1, b => icons[b]);
+            IconComposer.ReplaceAtlasFrames(expected, frames);
+        }
+        finally { foreach (var i in icons.Values) i.Dispose(); }
+        CollectionAssert.AreEqual(expected.ToBytes(), TerfReader.Read(Path.Combine(ws, "STADATA.dat"))[entry].Data);
+    }
 }

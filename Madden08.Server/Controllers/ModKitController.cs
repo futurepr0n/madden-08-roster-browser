@@ -131,7 +131,7 @@ public class ModKitController : ControllerBase
             {
                 return Ok(GamepadStyleApplier.Apply(dir, m, style, Path.Combine(dir, GamepadStyleApplier.CustomDirName), _settings.Load(), () => _roster.IsDirty));
             }
-            catch (Exception e) when (e is InvalidOperationException or IOException) { return BadRequest(new { error = e.Message }); }
+            catch (Exception e) { return BadRequest(new { error = e.Message }); }   // Apply is all-or-nothing, so nothing was written
         }
     }
 
@@ -175,14 +175,20 @@ public class ModKitController : ControllerBase
         if (file == null || file.Length == 0) return BadRequest(new { error = "No file" });
         try
         {
-            using var img = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(file.OpenReadStream());
-            var custom = Path.Combine(dir, GamepadStyleApplier.CustomDirName);
-            Directory.CreateDirectory(custom);
-            SixLabors.ImageSharp.ImageExtensions.SaveAsPng(img, Path.Combine(custom, $"{button}.png"));
+            using var stream = file.OpenReadStream();
+            var refused = IconSets.CheckCustomPng(stream);
+            if (refused != null) return BadRequest(new { error = refused });
+            stream.Position = 0;
+            using var img = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(stream);
+            lock (OpLock)
+            {
+                var custom = Path.Combine(dir, GamepadStyleApplier.CustomDirName);
+                Directory.CreateDirectory(custom);
+                SixLabors.ImageSharp.ImageExtensions.SaveAsPng(img, Path.Combine(custom, $"{button}.png"));
+            }
             return Ok(new { button, width = img.Width, height = img.Height });
         }
-        catch (SixLabors.ImageSharp.UnknownImageFormatException) { return BadRequest(new { error = "That file is not a picture ImageSharp can read (use PNG)." }); }
-        catch (SixLabors.ImageSharp.InvalidImageContentException) { return BadRequest(new { error = "That picture is damaged." }); }
+        catch (Exception e) when (e is SixLabors.ImageSharp.ImageFormatException or IOException) { return BadRequest(new { error = "That picture can't be read: " + e.Message }); }
     }
 
     [HttpDelete("gamepad/custom/{button}")]
@@ -191,7 +197,7 @@ public class ModKitController : ControllerBase
         if (Active() is not var (dir, _)) return BadRequest(new { error = "No active workspace" });
         if (!CustomNames.Contains(button)) return BadRequest(new { error = "Button must be 1-12 or controller" });
         var f = Path.Combine(dir, GamepadStyleApplier.CustomDirName, $"{button}.png");
-        if (System.IO.File.Exists(f)) System.IO.File.Delete(f);
+        lock (OpLock) { if (System.IO.File.Exists(f)) System.IO.File.Delete(f); }
         return Ok(new { button });
     }
 

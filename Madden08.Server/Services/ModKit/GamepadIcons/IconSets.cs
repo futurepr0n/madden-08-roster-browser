@@ -73,6 +73,22 @@ public static class IconSets
         }
     }
 
+    public const int MaxCustomSide = 2048;
+
+    /// <summary>Null when the stream is a PNG of at most 2048x2048 (checked with Identify, nothing decoded); otherwise the reason it is refused.</summary>
+    public static string? CheckCustomPng(Stream s)
+    {
+        try
+        {
+            var info = Image.Identify(s);
+            if (info.Metadata.DecodedImageFormat?.Name != "PNG") return "Only PNG pictures are accepted.";
+            if (info.Width > MaxCustomSide || info.Height > MaxCustomSide) return $"That picture is too large ({info.Width}x{info.Height}); the limit is {MaxCustomSide}x{MaxCustomSide}.";
+            return null;
+        }
+        catch (UnknownImageFormatException) { return "That file is not a picture (use PNG)."; }
+        catch (InvalidImageContentException) { return "That picture is damaged."; }
+    }
+
     public static Image<Rgba32> FromRgba(byte[] rgba, int w, int h) => Image.LoadPixelData<Rgba32>(rgba, w, h);
 
     /// <summary>Pad picture for Select Sides: the pack's device image (Xbox 360 / PlayStation 4) or the user's controller.png.</summary>

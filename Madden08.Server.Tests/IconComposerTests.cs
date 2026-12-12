@@ -101,4 +101,65 @@ public class IconComposerTests
         // result still serialises to the same size
         Assert.AreEqual(a.Header.Length, a.ToBytes().Length);
     }
+
+    [TestMethod]
+    public void ReplaceAtlasFrames_Batch_UntouchedFramesKeepColours()
+    {
+        var a = MmapAtlas.Parse(MmapAtlasTests.BuildMmap(12, 3, 16, 16));
+        for (int p = 0; p < 3; p++)
+            for (int i = 0; i < 256; i++)
+            {
+                byte[] c = i >= 1 && i <= 3 ? [(byte)(40 + p * 80), (byte)(200 - p * 80), (byte)(10 * i), 255]
+                         : i == 0 ? [0, 0, 0, 0] : [(byte)i, (byte)i, (byte)(255 - i), 255];
+                c.CopyTo(a.Palettes[p], i * 4);
+            }
+        for (int f = 0; f < 12; f++) Array.Fill(a.Frames[f].Pixels, (byte)(10 + f));
+        var before = Enumerable.Range(0, 12).Select(f => Enumerable.Range(0, 3).Select(p => a.Rgba(f, p)).ToArray()).ToArray();
+        var glyphs = new Dictionary<int, Image<Rgba32>>();
+        for (int f = 0; f < 10; f++) glyphs[f] = new Image<Rgba32>(20, 20, new Rgba32((byte)(f * 20), 90, 255, 255));
+        try { IconComposer.ReplaceAtlasFrames(a, glyphs); }
+        finally { foreach (var g in glyphs.Values) g.Dispose(); }
+        for (int p = 0; p < 3; p++)
+        {
+            for (int f = 10; f < 12; f++) CollectionAssert.AreEqual(before[f][p], a.Rgba(f, p), $"untouched frame {f} p{p}");
+            for (int f = 0; f < 10; f++)
+            {
+                var px = a.Rgba(f, p); int c = (8 * 16 + 8) * 4;
+                CollectionAssert.AreEqual(new byte[] { (byte)(f * 20), 90, 255, 255 }, px[c..(c + 4)], $"frame {f} p{p}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ReplaceAtlasFrame_SinglePalette_KeepsOuterBorder()
+    {
+        var a = MmapAtlas.Parse(MmapAtlasTests.BuildMmap(1, 1, 16, 16));
+        new byte[] { 0, 0, 0, 0 }.CopyTo(a.Palettes[0], 0);
+        new byte[] { 200, 10, 10, 255 }.CopyTo(a.Palettes[0], 4);
+        Array.Fill(a.Frames[0].Pixels, (byte)1);
+        using var glyph = new Image<Rgba32>(20, 20, new Rgba32(0, 90, 255, 255));
+        IconComposer.ReplaceAtlasFrame(a, 0, glyph);
+        var px = a.Rgba(0, 0);
+        CollectionAssert.AreEqual(new byte[] { 200, 10, 10, 255 }, px[..4], "corner (outer border) kept");
+        int c = (8 * 16 + 8) * 4;
+        CollectionAssert.AreEqual(new byte[] { 0, 90, 255, 255 }, px[c..(c + 4)], "centre is the glyph");
+    }
+
+    static MemoryStream Enc(int w, int h, bool png = true)
+    {
+        using var img = new Image<Rgba32>(w, h, new Rgba32(1, 2, 3, 255));
+        var ms = new MemoryStream();
+        if (png) SixLabors.ImageSharp.ImageExtensions.SaveAsPng(img, ms); else SixLabors.ImageSharp.ImageExtensions.SaveAsBmp(img, ms);
+        ms.Position = 0; return ms;
+    }
+
+    [TestMethod]
+    public void CheckCustomPng_AcceptsSmallPng_RefusesOthers()
+    {
+        Assert.IsNull(IconSets.CheckCustomPng(Enc(64, 64)));
+        Assert.IsNotNull(IconSets.CheckCustomPng(Enc(2049, 8)));
+        Assert.IsNotNull(IconSets.CheckCustomPng(Enc(8, 2049)));
+        Assert.IsNotNull(IconSets.CheckCustomPng(Enc(8, 8, png: false)));
+        Assert.IsNotNull(IconSets.CheckCustomPng(new MemoryStream([1, 2, 3, 4, 5, 6, 7, 8, 9])));
+    }
 }

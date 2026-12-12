@@ -17,7 +17,7 @@ public static class GamepadStyleApplier
     public const string CustomDirName = "_gamepad_custom";
 
     public static string? InstallFile(string? installDir, string rel) =>
-        installDir == null ? null : new[] { "data1", "data0" }.Select(d => Path.Combine(installDir, d, rel)).FirstOrDefault(File.Exists);
+        WorkspaceFiles.InstallFile(installDir, rel);
 
     static string? SourceFor(WorkspaceManifest m, GameFolders f, string rel)
     {
@@ -38,73 +38,107 @@ public static class GamepadStyleApplier
 
         var report = new ApplyReport([], []);
         var missing = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        // 1. make sure each file is in the workspace
-        foreach (var file in GamepadPlaces.All.Select(p => p.File).Distinct())
-        {
-            var dest = Path.Combine(wsDir, file);
-            if (File.Exists(dest)) continue;
-            if (style == GamepadStyle.Numbers) { missing[file] = "not in this workspace, so there is nothing to restore"; continue; }
-            var inst = InstallFile(f.InstallDir ?? m.GameInstallDir, file);
-            if (inst == null) { missing[file] = "not in this workspace and not found in the game's install folder"; continue; }
-            File.Copy(inst, dest);
-            m.Origins[file] = "install";
-            m.SourceHashes[file] = WorkspaceBaseline.Sha256(inst);
-            WorkspaceService.WriteManifest(wsDir, m);
-        }
-
-        var icons = style == GamepadStyle.Numbers ? [] : IconSets.Load(style, wsDir, customDir);
-        using var picture = style == GamepadStyle.Numbers ? null : IconSets.ControllerPicture(style, customDir);
+        var installDir = f.InstallDir ?? m.GameInstallDir;
+        // All-or-nothing: every new file is built in a temp folder first; the workspace is only touched once all of it succeeded.
+        var tmpDir = Path.Combine(wsDir, "_tmp", "gamepad_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tmpDir);
+        var staged = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // file -> finished temp copy
+        var fromInstall = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            foreach (var group in GamepadPlaces.All.GroupBy(p => p.File))
+            // 1. files the workspace lacks come from the install folder (as the base of the staged copy)
+            foreach (var file in GamepadPlaces.All.Select(p => p.File).Distinct())
             {
-                var file = group.Key;
-                if (missing.TryGetValue(file, out var why))
-                {
-                    foreach (var p in group) report.Skipped.Add($"{p.Name}: {file} {why}");
-                    continue;
-                }
-                if (group.Key == "DB_TEMPLATES.dat") { ApplyText(wsDir, m, style, f, group.First(), report); continue; }
-
-                var source = SourceFor(m, f, file);
-                if (source == null || !System.IO.File.Exists(source))
-                {
-                    foreach (var p in group) report.Skipped.Add($"{p.Name}: the source of {file} ({(m.Origins.TryGetValue(file, out var o) ? o : "unknown")}) isn't available");
-                    continue;
-                }
-
-                var overrides = new Dictionary<int, byte[]>();
-                foreach (var p in group)
-                {
-                    try
-                    {
-                        var n = Render(p, style, icons, picture, source, overrides);
-                        if (n.reason != null) report.Skipped.Add($"{p.Name}: {n.reason}");
-                        else report.Changed.Add($"{p.Name}: {n.count} entr{(n.count == 1 ? "y" : "ies")}");
-                    }
-                    catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or IOException)
-                    {
-                        report.Skipped.Add($"{p.Name}: {e.Message}");
-                    }
-                }
-                if (overrides.Count > 0) TerfEntryWriter.ReplaceEntries(Path.Combine(wsDir, file), overrides, Path.Combine(wsDir, file));
+                if (File.Exists(Path.Combine(wsDir, file))) continue;
+                if (style == GamepadStyle.Numbers) { missing[file] = "not in this workspace, so there is nothing to restore"; continue; }
+                var inst = InstallFile(installDir, file);
+                if (inst == null) { missing[file] = "not in this workspace and not found in the game's install folder"; continue; }
+                var t = Path.Combine(tmpDir, file);
+                File.Copy(inst, t);
+                staged[file] = t; fromInstall.Add(file);
             }
+
+            var icons = style == GamepadStyle.Numbers ? [] : IconSets.Load(style, fromInstall.Contains(IconSets.IconsFile) ? tmpDir : wsDir, customDir);   // Xbox art lives in the icons file, which may only be staged so far
+            try
+            {
+                using var picture = style == GamepadStyle.Numbers ? null : IconSets.ControllerPicture(style, customDir);
+                foreach (var group in GamepadPlaces.All.GroupBy(p => p.File))
+                {
+                    var file = group.Key;
+                    if (missing.TryGetValue(file, out var why))
+                    {
+                        foreach (var p in group) report.Skipped.Add($"{p.Name}: {file} {why}");
+                        continue;
+                    }
+                    var baseFile = staged.TryGetValue(file, out var sb) ? sb : Path.Combine(wsDir, file);
+                    if (group.Key == "DB_TEMPLATES.dat")
+                    {
+                        var t = Path.Combine(tmpDir, "text_" + file);
+                        File.Copy(baseFile, t);
+                        if (ApplyText(t, m, style, f, group.First(), report, fromInstall.Contains(file) ? installDir : null)) staged[file] = t;
+                        continue;
+                    }
+
+                    var source = fromInstall.Contains(file) ? InstallFile(installDir, file) : SourceFor(m, f, file);
+                    if (source == null || !File.Exists(source))
+                    {
+                        foreach (var p in group) report.Skipped.Add($"{p.Name}: the source of {file} ({(m.Origins.TryGetValue(file, out var o) ? o : "unknown")}) isn't available");
+                        continue;
+                    }
+
+                    var overrides = new Dictionary<int, byte[]>();
+                    foreach (var p in group)
+                    {
+                        try
+                        {
+                            var n = Render(p, style, icons, picture, source, overrides);
+                            if (n.reason != null) report.Skipped.Add($"{p.Name}: {n.reason}");
+                            else report.Changed.Add($"{p.Name}: {n.count} entr{(n.count == 1 ? "y" : "ies")}");
+                        }
+                        catch (Exception e) when (e is InvalidDataException or InvalidOperationException or ArgumentException or IOException)
+                        {
+                            report.Skipped.Add($"{p.Name}: {e.Message}");
+                        }
+                    }
+                    if (overrides.Count > 0)
+                    {
+                        var t = Path.Combine(tmpDir, "out_" + file);
+                        GameWriteGuard.Default.Ensure(t);
+                        TerfEntryWriter.ReplaceEntries(baseFile, overrides, t);
+                        staged[file] = t;
+                    }
+                }
+            }
+            finally { foreach (var i in icons.Values) i.Dispose(); }
+
+            // 2. everything built: write it into the workspace
+            foreach (var (file, t) in staged)
+            {
+                var dest = Path.Combine(wsDir, file);
+                GameWriteGuard.Default.Ensure(dest);
+                File.Copy(t, dest, true);
+                if (fromInstall.Contains(file))
+                {
+                    m.Origins[file] = "install";
+                    m.SourceHashes[file] = WorkspaceBaseline.Sha256(InstallFile(installDir, file)!);
+                }
+            }
+            if (fromInstall.Count > 0) WorkspaceService.WriteManifest(wsDir, m);
         }
-        finally { foreach (var i in icons.Values) i.Dispose(); }
+        finally { try { Directory.Delete(tmpDir, true); } catch { } }
         return report;
     }
 
-    static void ApplyText(string wsDir, WorkspaceManifest m, GamepadStyle style, GameFolders f, GamepadPlace p, ApplyReport report)
+    /// <summary>Relabels the staged copy <paramref name="dbt"/>; true when it should be written to the workspace.</summary>
+    static bool ApplyText(string dbt, WorkspaceManifest m, GamepadStyle style, GameFolders f, GamepadPlace p, ApplyReport report, string? installDir)
     {
-        var dbt = Path.Combine(wsDir, p.File);
         var labelStyle = style switch { GamepadStyle.Numbers => ButtonLabelStyle.Numbers, GamepadStyle.Xbox => ButtonLabelStyle.Xbox, _ => ButtonLabelStyle.PlayStation };
-        var src = SourceFor(m, f, p.File);
+        var src = installDir != null ? InstallFile(installDir, p.File) : SourceFor(m, f, p.File);
         if (style == GamepadStyle.Numbers && (src == null || !File.Exists(src)))
-        { report.Skipped.Add($"{p.Name}: the source of {p.File} isn't available"); return; }
-        try { ButtonLabels.Apply(dbt, labelStyle, src); report.Changed.Add(p.Name); }
+        { report.Skipped.Add($"{p.Name}: the source of {p.File} isn't available"); return false; }
+        try { ButtonLabels.Apply(dbt, labelStyle, src); report.Changed.Add(p.Name); return true; }
         catch (Exception e) when (e is InvalidOperationException or InvalidDataException or IOException)
-        { report.Skipped.Add($"{p.Name}: {e.Message}"); }
+        { report.Skipped.Add($"{p.Name}: {e.Message}"); return false; }
     }
 
     static byte[] SourceEntry(string source, int entry)
@@ -141,7 +175,7 @@ public static class GamepadStyleApplier
                     }
                     overrides[entry] = bytes;
                 }
-                return count == 0 && style != GamepadStyle.Numbers ? (0, "no icon for these buttons in this style") : (Math.Max(count, p.Entries.Length), null);
+                return count == 0 && style != GamepadStyle.Numbers ? (0, "no icon for these buttons in this style") : (style == GamepadStyle.Numbers ? p.Entries.Length : count, null);
 
             case "atlas":
                 foreach (var entry in p.Entries)
@@ -150,8 +184,10 @@ public static class GamepadStyleApplier
                     var atlas = MmapAtlas.Parse(bytes);
                     if (style != GamepadStyle.Numbers)
                     {
+                        var frames = new Dictionary<int, Image<Rgba32>>();
                         foreach (var b in p.Buttons)
-                            if (icons.TryGetValue(b, out var icon) && b - 1 < atlas.Frames.Count) IconComposer.ReplaceAtlasFrame(atlas, b - 1, icon);
+                            if (icons.TryGetValue(b, out var icon) && b - 1 < atlas.Frames.Count) frames[b - 1] = icon;
+                        IconComposer.ReplaceAtlasFrames(atlas, frames);   // one quantisation for all buttons
                         bytes = atlas.ToBytes();
                     }
                     overrides[entry] = bytes; count++;

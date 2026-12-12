@@ -61,49 +61,62 @@ public static class IconComposer
         return (pal, idx);
     }
 
+    /// <summary>Replaces the inner picture of one atlas frame; see <see cref="ReplaceAtlasFrames"/>.</summary>
+    public static void ReplaceAtlasFrame(MmapAtlas atlas, int frame, Image<Rgba32> glyph) =>
+        ReplaceAtlasFrames(atlas, new Dictionary<int, Image<Rgba32>> { [frame] = glyph });
+
     /// <summary>
-    /// Replaces the inner picture of one atlas frame with the glyph while the coloured ring (palette indices that
-    /// differ between the palettes) stays: ring pixels are kept, every other pixel of the frame becomes the fitted glyph,
-    /// then the non-ring indices of all frames are requantised identically in every palette.
+    /// Replaces the inner picture of several atlas frames at once while the coloured ring (palette indices that
+    /// differ between the palettes) stays: ring pixels are kept, every other pixel of a replaced frame becomes the fitted glyph,
+    /// then the non-ring pixels of all frames are quantised ONCE into the free indices, identically in every palette.
+    /// With a single palette there is no ring to detect, so the outer border (beyond 80% of the radius) of a replaced frame keeps its pixels.
     /// </summary>
-    public static void ReplaceAtlasFrame(MmapAtlas atlas, int frame, Image<Rgba32> glyph)
+    public static void ReplaceAtlasFrames(MmapAtlas atlas, IReadOnlyDictionary<int, Image<Rgba32>> glyphs)
     {
-        var fr = atlas.Frames[frame];
+        if (glyphs.Count == 0) return;
         var ring = new bool[256];
-        int ringCount = 0;
         for (int i = 0; i < 256; i++)
             for (int p = 1; p < atlas.Palettes.Count && !ring[i]; p++)
                 if (!atlas.Palettes[p].AsSpan(i * 4, 4).SequenceEqual(atlas.Palettes[0].AsSpan(i * 4, 4))) ring[i] = true;
-        foreach (var r in ring) if (r) ringCount++;
+        bool single = atlas.Palettes.Count == 1;
 
-        // 1+2: composite the glyph into non-ring pixels of this frame (RGBA, non-ring colours are the same in all palettes)
-        using var fitted = Fit(glyph, fr.Width, fr.Height);
-        var pal0 = atlas.Palettes[0];
-        var all = new List<(int frame, int pixel, Rgba32 colour)>();
-        for (int f = 0; f < atlas.Frames.Count; f++)
+        var fitted = new Dictionary<int, Image<Rgba32>>();
+        try
         {
-            var pixels = atlas.Frames[f].Pixels;
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                if (ring[pixels[i]]) continue;
-                Rgba32 c = f == frame ? fitted[i % fr.Width, i / fr.Width]
-                                      : new Rgba32(pal0[pixels[i] * 4], pal0[pixels[i] * 4 + 1], pal0[pixels[i] * 4 + 2], pal0[pixels[i] * 4 + 3]);
-                all.Add((f, i, c));
-            }
-        }
+            foreach (var (frame, glyph) in glyphs) fitted[frame] = Fit(glyph, atlas.Frames[frame].Width, atlas.Frames[frame].Height);
 
-        // 3: requantise non-ring pixels into the free indices
-        var free = Enumerable.Range(0, 256).Where(i => !ring[i]).ToArray();
-        if (all.Count == 0) return;
-        var samples = all.Select(a => a.colour).ToArray();
-        var (colours, indices) = Quantise(samples, free.Length, samples.Length, 1);
-        for (int k = 0; k < colours.Length; k++)
-            foreach (var pal in atlas.Palettes)
+            var pal0 = atlas.Palettes[0];
+            var all = new List<(int frame, int pixel, Rgba32 colour)>();
+            for (int f = 0; f < atlas.Frames.Count; f++)
             {
-                var c = colours[k];
-                pal[free[k] * 4] = c.R; pal[free[k] * 4 + 1] = c.G; pal[free[k] * 4 + 2] = c.B; pal[free[k] * 4 + 3] = c.A;
+                var fr = atlas.Frames[f];
+                var pixels = fr.Pixels;
+                fitted.TryGetValue(f, out var fit);
+                double cx = (fr.Width - 1) / 2.0, cy = (fr.Height - 1) / 2.0, r = Math.Min(fr.Width, fr.Height) / 2.0 * 0.8;
+                for (int i = 0; i < pixels.Length; i++)
+                {
+                    if (ring[pixels[i]]) continue;
+                    int x = i % fr.Width, y = i / fr.Width;
+                    bool replace = fit != null && !(single && Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)) > r);
+                    Rgba32 c = replace ? fit![x, y]
+                                       : new Rgba32(pal0[pixels[i] * 4], pal0[pixels[i] * 4 + 1], pal0[pixels[i] * 4 + 2], pal0[pixels[i] * 4 + 3]);
+                    all.Add((f, i, c));
+                }
             }
-        for (int n = 0; n < all.Count; n++)
-            atlas.Frames[all[n].frame].Pixels[all[n].pixel] = (byte)free[indices[n]];
+
+            var free = Enumerable.Range(0, 256).Where(i => !ring[i]).ToArray();
+            if (all.Count == 0) return;
+            var samples = all.Select(a => a.colour).ToArray();
+            var (colours, indices) = Quantise(samples, free.Length, samples.Length, 1);
+            for (int k = 0; k < colours.Length; k++)
+                foreach (var pal in atlas.Palettes)
+                {
+                    var c = colours[k];
+                    pal[free[k] * 4] = c.R; pal[free[k] * 4 + 1] = c.G; pal[free[k] * 4 + 2] = c.B; pal[free[k] * 4 + 3] = c.A;
+                }
+            for (int n = 0; n < all.Count; n++)
+                atlas.Frames[all[n].frame].Pixels[all[n].pixel] = (byte)free[indices[n]];
+        }
+        finally { foreach (var i in fitted.Values) i.Dispose(); }
     }
 }
