@@ -70,11 +70,19 @@ public static class WorkspaceFiles
         WorkspaceService.WriteManifest(ws, m);
     }
 
+    /// <summary>The install folder's copy of a file: data0 first (the game's main folder), then data1 (STADATA, controller icons live there). Null when neither has it.</summary>
+    public static string? InstallFile(string? installDir, string rel) =>
+        installDir == null ? null : new[] { "data0", "data1" }.Select(d => Path.Combine(installDir, d, rel)).FirstOrDefault(File.Exists);
+
     /// <summary>Where a file was copied from, or null when that can't be re-read (unknown / legacy).</summary>
-    static string? SourceOf(WorkspaceManifest m, string rel, string origin)
+    internal static string? SourceOf(WorkspaceManifest m, string rel, string origin)
     {
         if (origin == "game") return m.GameDataDir == null ? null : Path.Combine(m.GameDataDir, rel);
-        if (origin == "install") return m.GameInstallDir == null ? null : Path.Combine(m.GameInstallDir, "data0", rel);
+        if (origin == "install")
+        {
+            if (m.GameInstallDir == null) return null;
+            return InstallFile(m.GameInstallDir, rel) ?? Path.Combine(m.GameInstallDir, "data0", rel);
+        }
         if (origin.StartsWith("folder:")) return Path.Combine(origin["folder:".Length..], rel);
         if (origin.StartsWith("file:")) return origin["file:".Length..];
         if (origin.StartsWith("swapped:")) return origin["swapped:".Length..];

@@ -742,6 +742,14 @@ export const modkitApi = {
   buttonLabels: async () => (await api.get('/modkit/buttonlabels')).data,
   setButtonLabels: async (style) => (await api.post('/modkit/buttonlabels', { style })).data,
   fix: async (ids) => (await api.post('/modkit/check/fix', { ids })).data,
+  gamepad: async () => (await api.get('/modkit/gamepad')).data,
+  applyGamepad: async (style) => (await api.post('/modkit/gamepad', { style })).data,
+  gamepadPreviewUrl: (style, button, bust = '') => `${api.defaults.baseURL}/modkit/gamepad/preview/${style}/${button}${bust ? `?v=${bust}` : ''}`,
+  uploadGamepadCustom: async (button, file) => {
+    const fd = new FormData(); fd.append('file', file);
+    return (await api.post(`/modkit/gamepad/custom/${button}`, fd)).data;
+  },
+  deleteGamepadCustom: async (button) => (await api.delete(`/modkit/gamepad/custom/${button}`)).data,
 };
 
 const packForm = (file, extra = {}) => { const f = new FormData(); f.append('file', file); Object.entries(extra).forEach(([k, v]) => f.append(k, v)); return f; };

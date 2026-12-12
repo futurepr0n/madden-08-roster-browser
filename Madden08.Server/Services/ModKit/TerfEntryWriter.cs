@@ -9,12 +9,19 @@ namespace Madden08.Server.Services.ModKit;
 /// </summary>
 public static class TerfEntryWriter
 {
-    public static void ReplaceEntry(string terfPath, int entryIndex, byte[] newData, string outPath)
+    public static void ReplaceEntry(string terfPath, int entryIndex, byte[] newData, string outPath) =>
+        ReplaceEntries(terfPath, new Dictionary<int, byte[]> { [entryIndex] = newData }, outPath);
+
+    /// <summary>Replaces several entries in one pass; entries whose bytes equal the current ones keep their stored form.</summary>
+    public static void ReplaceEntries(string terfPath, IReadOnlyDictionary<int, byte[]> replacements, string outPath)
     {
         var entries = TerfReader.Read(terfPath);
-        if (entryIndex < 0 || entryIndex >= entries.Count)
-            throw new ArgumentOutOfRangeException(nameof(entryIndex), $"{terfPath} has {entries.Count} entries");
-        entries[entryIndex] = entries[entryIndex] with { Data = newData };
+        foreach (var (entryIndex, newData) in replacements)
+        {
+            if (entryIndex < 0 || entryIndex >= entries.Count)
+                throw new ArgumentOutOfRangeException(nameof(replacements), $"{terfPath} has {entries.Count} entries");
+            entries[entryIndex] = entries[entryIndex] with { Data = newData };
+        }
 
         var tmp = outPath + ".writing";
         try
