@@ -10,6 +10,7 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
     const [check, setCheck] = useState(null);       // { issues, errors, warnings } or { unavailable: message }
+    const [buttons, setButtons] = useState(null);   // { style, generic } or { unavailable: message }
 
     const runCheck = async () => {
         try { setCheck(await modkitApi.check()); }
@@ -20,6 +21,14 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
         try { setPreview(await modkitApi.preview()); }
         catch (e) { setError(e.response?.data?.error || e.message); }
         await runCheck();
+        try { setButtons(await modkitApi.buttonLabels()); }
+        catch (e) { setButtons({ unavailable: e.response?.data?.error || e.message }); }
+    };
+    const applyButtons = async (style) => {
+        setBusy(true); setError(null);
+        try { setButtons(await modkitApi.setButtonLabels(style)); setPreview(await modkitApi.preview()); }
+        catch (e) { setError(e.response?.data?.error || e.message); }
+        finally { setBusy(false); }
     };
     const applyFix = async (ids) => {
         setBusy(true); setError(null);
@@ -56,6 +65,23 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
             <div style={box}>
                 <div><b>Game folder:</b> {preview.target} {!preview.targetExists && <span style={{ color: '#ef4444' }}>(not found)</span>}</div>
                 <div style={{ fontSize: '0.8rem', opacity: 0.8 }}>Close Madden before installing. Existing franchise saves keep their own rosters and coaches.</div>
+            </div>
+
+            <div style={box}>
+                <b>Gamepad button labels</b>
+                {buttons?.unavailable ? <div style={{ fontSize: '0.8rem', opacity: 0.8 }}>{buttons.unavailable}</div> : buttons && (<>
+                    <div style={{ margin: '0.3rem 0' }}>
+                        <select value={buttons.style} disabled={busy} onChange={e => applyButtons(e.target.value)}>
+                            <option value="Numbers">Numbers (game default)</option>
+                            <option value="Xbox">Xbox (A, B, X, Y…)</option>
+                            <option value="PlayStation">PlayStation (Square, Cross…)</option>
+                        </select>
+                    </div>
+                    <div style={{ fontSize: '0.8rem', opacity: 0.8 }}>
+                        Game Pad buttons now read: {buttons.generic.join(', ')}. Applies to pads the game shows as numbered buttons.
+                        PlayStation pads used through DS4Windows or Steam appear as Xbox pads, so choose Xbox for them. Takes effect after Install to Game.
+                    </div>
+                </>)}
             </div>
 
             <div style={box}>
