@@ -667,6 +667,7 @@ export const workspaceApi = {
   // mode: 'game' | 'folder' | 'file'
   preview: async (mode, path) => (await api.get('/workspace/create-preview', { params: { mode, path: path || undefined } })).data,
   createFrom: async (mode, path, slot) => (await api.post('/workspace/create', { mode, path: path || null, slot: slot || null })).data,
+  upgrade: async (id) => (await api.post(`/workspace/upgrade/${id}`)).data,
   cancelCreate: async (id) => (await api.post(`/workspace/create-cancel/${id}`)).data,
   files2: async () => (await api.get('/workspace/files2')).data,
   replace: async (relPath, newFile) => (await api.post('/workspace/replace', { relPath, newFile })).data,

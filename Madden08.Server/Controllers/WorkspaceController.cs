@@ -94,6 +94,14 @@ public class WorkspaceController : ControllerBase
         { return BadRequest(new { error = ex.Message }); }
     }
 
+    [HttpPost("upgrade/{id}")]
+    public IActionResult Upgrade(string id)
+    {
+        try { return Ok(_workspaceService.UpgradeLegacy(id)); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
+        { return BadRequest(new { error = ex.Message }); }
+    }
+
     [HttpPost("create-cancel/{id}")]
     public IActionResult CancelCreate(string id) { _workspaceService.CancelCreate(id); return Ok(); }
 

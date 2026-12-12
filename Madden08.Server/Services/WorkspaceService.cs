@@ -114,6 +114,14 @@ public class WorkspaceService
 
     public void CancelCreate(string workspaceId) => _cancel[workspaceId] = true;
 
+    /// <summary>Moves an older workspace into the workspaces folder and fills what it lacks from the game.</summary>
+    public WorkspaceInfo UpgradeLegacy(string workspaceId)
+    {
+        if (workspaceId == ActiveWorkspaceId) throw new InvalidOperationException("Close this workspace before upgrading it.");
+        var dest = ModKit.WorkspaceLegacy.Upgrade(ResolveDir(workspaceId), _settings.Load());
+        return ListWorkspaces().First(w => w.WorkspaceDir.Equals(dest, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>
     /// Gets the copy progress for a workspace being created.
     /// </summary>
@@ -224,7 +232,8 @@ public class WorkspaceService
                     TotalSize = totalSize,
                     TotalSizeFormatted = FormatSize(totalSize),
                     WorkspaceDir = dir,
-                    IsActive = manifest.Id == ActiveWorkspaceId
+                    IsActive = manifest.Id == ActiveWorkspaceId,
+                    Legacy = ModKit.WorkspaceLegacy.IsLegacy(manifest)
                 });
             }
             catch

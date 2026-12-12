@@ -50,6 +50,28 @@ We have provided a convenient "One-Click" script to launch both the Backend API 
     ```
 3.  The browser will automatically open to `http://localhost:5173`.
 
+### Workspaces: how editing works
+Everything you edit lives in a **workspace**, a full copy of your game's data folder (`Documents\Madden NFL 08`).
+Your game files are never changed directly; only **Install to Game** writes back, with backups, undo and restore.
+
+1. **First run:** the home page finds your game (install folder from the registry, data folder in Documents). If it
+   can't, type the folders in; they're checked and remembered (`%LOCALAPPDATA%\Madden08Editor\settings.json`).
+2. **Start a workspace** on the home page:
+   - **From my game**: copy your game data as it is.
+   - **From a folder**: someone's mod folder; anything it lacks comes from your game.
+   - **From a file**: one file (`.ros`, `.fra`, `GAMEDATA.dat`, `DB_TEMPLATES.dat`…) replaces your game's copy; rosters
+     and franchise files ask which file they replace (or add as new). The file then opens.
+3. **Disk space:** each workspace is a full copy, about 4 GB for a typical modded game (backups made by tools are
+   skipped). The editor shows the size and free space first and refuses when there isn't room plus 1 GB.
+4. **Workspace Files** page: where each file came from, which you edited, *Replace with…* (swap in another file;
+   *Undo swap* brings the previous one back), *Reset* (copy it again from where it came from).
+5. **Gamepad** page: button labels Numbers / Xbox / PlayStation (stored in the workspace's `DB_TEMPLATES.dat`).
+6. **Install to Game** writes only the files you changed into the game data folder.
+
+Older workspaces (from before full copies) still open; *Upgrade to full* on the home page moves one into the
+workspaces folder and fills in what it lacks from your game.
+
+
 ### Building from Source
 
 If you want to build the project manually for deployment or development:

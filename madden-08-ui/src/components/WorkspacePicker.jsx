@@ -148,6 +148,8 @@ export function WorkspacePicker({ onWorkspaceActivated }) {
                         </div>
                         <div style={{ display: 'flex', gap: '0.4rem' }}>
                             <button className="btn btn-primary" disabled={busy} onClick={() => open(w.id)}>Open</button>
+                            {w.legacy && <button className="btn btn-secondary" disabled={busy} title="Moves it to the workspaces folder and copies in whatever it lacks from your game (keeps its own files)"
+                                onClick={async () => { setBusy(true); setError(null); try { await workspaceApi.upgrade(w.id); await refresh(); } catch (e) { setError(errText(e)); } finally { setBusy(false); } }}>Upgrade to full</button>}
                             <button className="btn btn-secondary" disabled={busy} onClick={() => remove(w)}>Delete</button>
                         </div>
                     </div>
