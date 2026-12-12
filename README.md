@@ -65,7 +65,7 @@ Your game files are never changed directly; only **Install to Game** writes back
    skipped). The editor shows the size and free space first and refuses when there isn't room plus 1 GB.
 4. **Workspace Files** page: where each file came from, which you edited, *Replace with…* (swap in another file;
    *Undo swap* brings the previous one back), *Reset* (copy it again from where it came from).
-5. **Gamepad** page: button labels Numbers / Xbox / PlayStation (stored in the workspace's `DB_TEMPLATES.dat`).
+5. **Gamepad** page: one style (Numbers / Xbox / PlayStation / Custom) for every place the game shows gamepad buttons: text labels (`DB_TEMPLATES.dat`), play-call icons (`UIS_LIB_CONTROLLER_ICONS.dat`, copied from the install's `data1` when missing), receiver icons (`STADATA.dat`), small button glyphs and controller pictures (`UIS_LIB_COMMON.dat`, `UIS_LIB_FRONT_END.dat`). Changes stay in the workspace until Install to Game; Numbers restores the originals from the workspace's source files. Xbox art is the game's own; PlayStation art is the CC0 Kenney Input Prompts pack (`Madden08.Server/Assets/GamepadIcons/kenney`); Custom uses your PNGs (`1.png`..`12.png`, `controller.png`) saved under the workspace's `_gamepad_custom` folder.
 6. **Install to Game** writes only the files you changed into the game data folder.
 
 Older workspaces (from before full copies) still open; *Upgrade to full* on the home page moves one into the
