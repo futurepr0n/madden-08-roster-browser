@@ -58,6 +58,38 @@ public class ModKitController : ControllerBase
         });
     }
 
+    public record ButtonLabelsRequest(string Style);
+
+    /// <summary>Gamepad button label style of the workspace's DB_TEMPLATES (generic Game Pad set shown).</summary>
+    [HttpGet("buttonlabels")]
+    public IActionResult GetButtonLabels()
+    {
+        if (Active() is not var (dir, _)) return BadRequest(new { error = "No active workspace" });
+        var dbt = Path.Combine(dir, "DB_TEMPLATES.dat");
+        if (!System.IO.File.Exists(dbt)) return BadRequest(new { error = "The workspace has no DB_TEMPLATES.dat" });
+        var all = ButtonLabels.Read(dbt);
+        return Ok(new
+        {
+            style = ButtonLabels.Detect(all).ToString(),
+            generic = all.Where(l => l.Type == ButtonLabels.GenericGamePad).OrderBy(l => l.Button).Select(l => l.Text).ToList()
+        });
+    }
+
+    /// <summary>Relabels the numbered gamepad sets in the workspace. Reaches the game with Install to Game.</summary>
+    [HttpPost("buttonlabels")]
+    public IActionResult SetButtonLabels([FromBody] ButtonLabelsRequest req)
+    {
+        if (Active() is not var (dir, m)) return BadRequest(new { error = "No active workspace" });
+        var dbt = Path.Combine(dir, "DB_TEMPLATES.dat");
+        if (!System.IO.File.Exists(dbt)) return BadRequest(new { error = "The workspace has no DB_TEMPLATES.dat" });
+        var source = string.IsNullOrEmpty(m.SourceDirectory) ? null : Path.Combine(m.SourceDirectory, "DB_TEMPLATES.dat");
+        if (!Enum.TryParse<ButtonLabelStyle>(req.Style, true, out var style))
+            return BadRequest(new { error = "Style must be Numbers, Xbox or PlayStation" });
+        try { ButtonLabels.Apply(dbt, style, source); }
+        catch (InvalidOperationException e) { return BadRequest(new { error = e.Message }); }
+        return GetButtonLabels();
+    }
+
     public record RosterTargetsRequest(List<string> Files);
 
     /// <summary>Which Rosters\*.ros files installs write roster changes into (remembered in the workspace).</summary>

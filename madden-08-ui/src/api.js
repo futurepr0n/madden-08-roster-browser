@@ -730,6 +730,8 @@ export const modkitApi = {
   undo: async (targetDir, force = false) => (await api.post('/modkit/undo', { targetDir: targetDir || null, force })).data,
   restore: async (targetDir) => (await api.post('/modkit/restore', { targetDir: targetDir || null })).data,
   check: async () => (await api.get('/modkit/check')).data,
+  buttonLabels: async () => (await api.get('/modkit/buttonlabels')).data,
+  setButtonLabels: async (style) => (await api.post('/modkit/buttonlabels', { style })).data,
   fix: async (ids) => (await api.post('/modkit/check/fix', { ids })).data,
 };
 
