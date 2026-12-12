@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { modkitApi } from '../api';
+import { Link } from 'react-router-dom';
 
 // Installs the active workspace into the game folder (Documents\Madden NFL 08), reversibly.
 // Roster changes go into the roster file(s) chosen below: the game takes coaches/rosters from the roster it has
@@ -10,7 +11,6 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
     const [result, setResult] = useState(null);
     const [error, setError] = useState(null);
     const [check, setCheck] = useState(null);       // { issues, errors, warnings } or { unavailable: message }
-    const [buttons, setButtons] = useState(null);   // { style, generic } or { unavailable: message }
 
     const runCheck = async () => {
         try { setCheck(await modkitApi.check()); }
@@ -21,14 +21,6 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
         try { setPreview(await modkitApi.preview()); }
         catch (e) { setError(e.response?.data?.error || e.message); }
         await runCheck();
-        try { setButtons(await modkitApi.buttonLabels()); }
-        catch (e) { setButtons({ unavailable: e.response?.data?.error || e.message }); }
-    };
-    const applyButtons = async (style) => {
-        setBusy(true); setError(null);
-        try { setButtons(await modkitApi.setButtonLabels(style)); setPreview(await modkitApi.preview()); }
-        catch (e) { setError(e.response?.data?.error || e.message); }
-        finally { setBusy(false); }
     };
     const applyFix = async (ids) => {
         setBusy(true); setError(null);
@@ -68,20 +60,7 @@ export function WorkspaceInstallPanel({ currentWorkspace }) {
             </div>
 
             <div style={box}>
-                <b>Gamepad button labels</b>
-                {buttons?.unavailable ? <div style={{ fontSize: '0.8rem', opacity: 0.8 }}>{buttons.unavailable}</div> : buttons && (<>
-                    <div style={{ margin: '0.3rem 0' }}>
-                        <select value={buttons.style} disabled={busy} onChange={e => applyButtons(e.target.value)}>
-                            <option value="Numbers">Numbers (game default)</option>
-                            <option value="Xbox">Xbox (A, B, X, Y…)</option>
-                            <option value="PlayStation">PlayStation (Square, Cross…)</option>
-                        </select>
-                    </div>
-                    <div style={{ fontSize: '0.8rem', opacity: 0.8 }}>
-                        Game Pad buttons now read: {buttons.generic.join(', ')}. Applies to pads the game shows as numbered buttons.
-                        PlayStation pads used through DS4Windows or Steam appear as Xbox pads, so choose Xbox for them. Takes effect after Install to Game.
-                    </div>
-                </>)}
+                <b>Gamepad button labels</b> are set on the <Link to="/gamepad">Gamepad</Link> page; changes there are included when you install.
             </div>
 
             <div style={box}>

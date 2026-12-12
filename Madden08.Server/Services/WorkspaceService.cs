@@ -166,9 +166,9 @@ public class WorkspaceService
         Console.WriteLine($"[WorkspaceService] Activated workspace: {workspaceId}");
 
         // Get actual files in the workspace
-        var files = Directory.GetFiles(workspaceDir)
-            .Where(f => !Path.GetFileName(f).Equals("workspace.json", StringComparison.OrdinalIgnoreCase))
-            .Select(f => Path.GetFileName(f))
+        var files = Directory.EnumerateFiles(workspaceDir, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(workspaceDir, f))
+            .Where(f => !ModKit.WorkspaceCopyRules.IsBookkeeping(f))
             .ToList();
 
         return new WorkspaceInfo
@@ -182,7 +182,8 @@ public class WorkspaceService
             TotalSize = files.Sum(f => new FileInfo(Path.Combine(workspaceDir, f)).Length),
             TotalSizeFormatted = FormatSize(files.Sum(f => new FileInfo(Path.Combine(workspaceDir, f)).Length)),
             WorkspaceDir = workspaceDir,
-            IsActive = true
+            IsActive = true,
+            OpenOnStart = manifest.OpenOnStart
         };
     }
 
@@ -343,13 +344,13 @@ public class WorkspaceService
         var result = new List<WorkspaceFileInfo>();
 
         // Get files from workspace dir
-        foreach (var filePath in Directory.GetFiles(WorkspaceDirectory))
+        foreach (var filePath in Directory.EnumerateFiles(WorkspaceDirectory, "*", SearchOption.AllDirectories))
         {
-            var fileName = Path.GetFileName(filePath);
-            if (fileName.Equals("workspace.json", StringComparison.OrdinalIgnoreCase))
+            var fileName = Path.GetRelativePath(WorkspaceDirectory, filePath);   // e.g. Rosters\x.ros
+            if (ModKit.WorkspaceCopyRules.IsBookkeeping(fileName))
                 continue;
 
-            var fileType = ClassifyFile(fileName);
+            var fileType = ClassifyFile(Path.GetFileName(fileName));
             result.Add(new WorkspaceFileInfo
             {
                 FileName = fileName,
@@ -680,6 +681,9 @@ public record WorkspaceInfo
     public string TotalSizeFormatted { get; init; } = "";
     public string WorkspaceDir { get; init; } = "";
     public bool IsActive { get; init; }
+    /// <summary>The file a "From a file" workspace was made for (opened after creation).</summary>
+    public string? OpenOnStart { get; init; }
+    public bool Legacy { get; init; }
 }
 
 public record WorkspaceFileInfo
