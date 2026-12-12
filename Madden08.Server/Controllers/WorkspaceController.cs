@@ -14,6 +14,31 @@ public class WorkspaceController : ControllerBase
         _workspaceService = workspaceService;
     }
 
+    IActionResult WithActive(Func<string, WorkspaceManifest, IActionResult> f)
+    {
+        if (!_workspaceService.HasActiveWorkspace) return BadRequest(new { error = "No active workspace." });
+        var dir = _workspaceService.WorkspaceDirectory!;
+        try { return f(dir, WorkspaceService.ReadManifest(dir)); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
+        { return BadRequest(new { error = ex.Message }); }
+    }
+
+    /// <summary>Every file in the active workspace with where it came from and whether it was edited.</summary>
+    [HttpGet("files2")]
+    public IActionResult Files2() => WithActive((d, m) => Ok(Services.ModKit.WorkspaceFiles.List(d, m)));
+
+    [HttpPost("replace")]
+    public IActionResult Replace([FromBody] WorkspaceFileRequest r) =>
+        WithActive((d, m) => { Services.ModKit.WorkspaceFiles.Replace(d, m, r.RelPath, r.NewFile ?? ""); return Ok(); });
+
+    [HttpPost("undo-swap")]
+    public IActionResult UndoSwap([FromBody] WorkspaceFileRequest r) =>
+        WithActive((d, m) => { Services.ModKit.WorkspaceFiles.UndoSwap(d, m, r.RelPath); return Ok(); });
+
+    [HttpPost("reset")]
+    public IActionResult Reset([FromBody] WorkspaceFileRequest r) =>
+        WithActive((d, m) => Ok(Services.ModKit.WorkspaceFiles.Reset(d, m, r.RelPath, r.UseCurrentSource)));
+
     /// <summary>
     /// Get available source directories (modded, original).
     /// </summary>
@@ -211,4 +236,11 @@ public record WorkspaceOpenFileRequest
 {
     public string FileName { get; init; } = "";
     public string Action { get; init; } = "";
+}
+
+public record WorkspaceFileRequest
+{
+    public string RelPath { get; init; } = "";
+    public string? NewFile { get; init; }
+    public bool UseCurrentSource { get; init; }
 }

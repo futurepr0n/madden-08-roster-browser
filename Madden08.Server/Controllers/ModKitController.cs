@@ -13,13 +13,16 @@ public class ModKitController : ControllerBase
     private readonly WorkspaceService _workspaces;
     private readonly MaddenService _roster;
 
-    public ModKitController(WorkspaceService workspaces, MaddenService roster)
+    public ModKitController(WorkspaceService workspaces, MaddenService roster, GameSettings settings)
     {
         _workspaces = workspaces;
         _roster = roster;
+        _settings = settings;
     }
 
-    public static string DefaultTargetDir => Path.GetDirectoryName(PlaybookService.DefaultGameDataTarget)!;
+    private readonly GameSettings _settings;
+    /// <summary>The game's data folder from Settings (Documents\Madden NFL 08 unless changed).</summary>
+    string DefaultTargetDir => _settings.Load().DataDir ?? throw new InvalidOperationException("The game's data folder isn't set up.");
 
     static readonly object OpLock = new();   // one install/undo/restore at a time (they rewrite the same files)
 
