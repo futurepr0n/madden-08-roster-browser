@@ -33,18 +33,44 @@ public class WorkspaceController : ControllerBase
     {
         try
         {
-            var workspace = _workspaceService.CreateWorkspace(request.Source);
+            var workspace = string.IsNullOrEmpty(request.Mode)
+                ? _workspaceService.CreateWorkspace(request.Source)
+                : _workspaceService.Create(request.Mode, request.Path, request.Slot);
             return Ok(workspace);
         }
         catch (DirectoryNotFoundException ex)
         {
             return NotFound(new { error = ex.Message });
         }
+        catch (ArgumentException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (IOException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
         catch (Exception ex)
         {
             return StatusCode(500, new { error = ex.Message });
         }
     }
+
+    /// <summary>Size, file count, free space, skipped files, install-folder fallbacks and slot choices for a new workspace.</summary>
+    [HttpGet("create-preview")]
+    public IActionResult CreatePreview([FromQuery] string mode, [FromQuery] string? path)
+    {
+        try { return Ok(_workspaceService.PreviewCreate(mode, path)); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
+        { return BadRequest(new { error = ex.Message }); }
+    }
+
+    [HttpPost("create-cancel/{id}")]
+    public IActionResult CancelCreate(string id) { _workspaceService.CancelCreate(id); return Ok(); }
 
     /// <summary>
     /// Poll copy progress for a workspace being created.
@@ -175,6 +201,10 @@ public class WorkspaceController : ControllerBase
 public record CreateWorkspaceRequest
 {
     public string Source { get; init; } = "";
+    /// <summary>game | folder | file (empty = legacy samples source).</summary>
+    public string? Mode { get; init; }
+    public string? Path { get; init; }
+    public string? Slot { get; init; }
 }
 
 public record WorkspaceOpenFileRequest
