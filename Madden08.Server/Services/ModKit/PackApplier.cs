@@ -123,9 +123,15 @@ public static class PackApplier
     }
 
     /// <summary>Applies the pack's roster changes to a roster or franchise file; backs it up first (.before_pack_&lt;time&gt;).</summary>
+    /// <summary>Throws when rosterPath must not be written (game folders, or outside workspaces/scratch).</summary>
+    public static void EnsureWritable(string rosterPath, GameWriteGuard guard) => guard.Ensure(rosterPath);
+
     public static PackApplyReport ApplyToRoster(ModPack p, string rosterPath, Func<FieldChange, bool> overwriteConflict, bool dryRun)
     {
         if (!File.Exists(rosterPath)) return Fail($"Not found: {rosterPath}");
+        if (!dryRun)
+            try { EnsureWritable(rosterPath, GameWriteGuard.Default); }
+            catch (UnauthorizedAccessException e) { return Fail(e.Message); }
         var (rr, tmp) = ApplyChangesToCopy(rosterPath, p.RosterChanges, overwriteConflict);
         try
         {

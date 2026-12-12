@@ -46,6 +46,7 @@ public static class ModInstaller
                 if (rel.StartsWith("..") || !File.Exists(r)) { notInstalled.Add(r); continue; }
                 items.Add(new Item(set.RosterSource, rel));
             }
+        items = items.GroupBy(i => i.RelPath, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();   // write and back up each file once
         if (items.Count == 0)
             return new InstallReport(true, null, [], notInstalled, null, [.. set.Warnings, "Nothing to install."]);
 

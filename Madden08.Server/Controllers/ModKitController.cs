@@ -40,7 +40,7 @@ public class ModKitController : ControllerBase
     public IActionResult Preview([FromQuery] string? targetDir = null)
     {
         if (Active() is not var (dir, m)) return BadRequest(new { error = "No active workspace" });
-        var target = string.IsNullOrWhiteSpace(targetDir) ? DefaultTargetDir : targetDir;
+        var target = DefaultTargetDir;
         var set = InstallSetBuilder.Plan(dir, m);
         var rostersDir = Path.Combine(target, "Rosters");
         return Ok(new
@@ -113,7 +113,7 @@ public class ModKitController : ControllerBase
     public IActionResult Install([FromBody] TargetRequest? req = null)
     {
         if (!_workspaces.HasActiveWorkspace) return BadRequest(new { error = "No active workspace" });
-        var target = string.IsNullOrWhiteSpace(req?.TargetDir) ? DefaultTargetDir : req!.TargetDir!;
+        var target = DefaultTargetDir;   // only the game data folder from Settings (TargetDir is ignored)
         lock (OpLock)
         {
             if (PlaybookService.IsGameRunning()) return BadRequest(new { error = "Madden is running; close the game first." });
@@ -198,7 +198,7 @@ public class ModKitController : ControllerBase
     {
         lock (OpLock)
         {
-            var r = ModInstaller.UndoLast(string.IsNullOrWhiteSpace(req?.TargetDir) ? DefaultTargetDir : req!.TargetDir!, PlaybookService.IsGameRunning, req?.Force ?? false);
+            var r = ModInstaller.UndoLast(DefaultTargetDir, PlaybookService.IsGameRunning, req?.Force ?? false);
             return r.Success ? Ok(r) : BadRequest(new { error = r.Error });
         }
     }
@@ -208,7 +208,7 @@ public class ModKitController : ControllerBase
     {
         lock (OpLock)
         {
-            var r = ModInstaller.RestoreOriginals(string.IsNullOrWhiteSpace(req?.TargetDir) ? DefaultTargetDir : req!.TargetDir!, PlaybookService.IsGameRunning);
+            var r = ModInstaller.RestoreOriginals(DefaultTargetDir, PlaybookService.IsGameRunning);
             return r.Success ? Ok(r) : BadRequest(new { error = r.Error });
         }
     }
@@ -301,7 +301,8 @@ public class ModKitController : ControllerBase
         try { _roster.Open(path); return null; } catch (Exception ex) { return ex.Message; }
     }
 
-    static string SavedDir => Path.Combine(Path.GetDirectoryName(PlaybookService.DefaultGameDataTarget)!, "Saved");
+    /// <summary>Franchise saves in the active workspace (a copy of the game's); Install to Game carries changes to the game.</summary>
+    string SavedDir => _workspaces.HasActiveWorkspace ? Path.Combine(_workspaces.WorkspaceDirectory!, "Saved") : "";
 
     [HttpGet("pack/franchises")]
     public IActionResult Franchises() =>

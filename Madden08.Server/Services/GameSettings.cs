@@ -92,9 +92,15 @@ public class GameSettings
 
     public SettingsStatus Status() => StatusOf(Load());
 
+    static bool Inside(string? child, string? root) =>
+        !string.IsNullOrWhiteSpace(child) && !string.IsNullOrWhiteSpace(root) &&
+        (Path.GetFullPath(child).TrimEnd('\\', '/') + "\\").StartsWith(Path.GetFullPath(root).TrimEnd('\\', '/') + "\\", StringComparison.OrdinalIgnoreCase);
+
     public static SettingsStatus StatusOf(GameFolders f)
     {
-        var ws = CheckWorkspaces(f.WorkspacesDir);
+        var ws = Inside(f.WorkspacesDir, f.DataDir) || Inside(f.WorkspacesDir, f.InstallDir)
+            ? new FolderCheck(false, f.WorkspacesDir, "The workspaces folder can't be inside the game's folders (workspaces are copies of the game).")
+            : CheckWorkspaces(f.WorkspacesDir);
         long free = 0;
         if (ws.Ok) try { free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(f.WorkspacesDir))!).AvailableFreeSpace; } catch { }
         return new(f, CheckInstall(f.InstallDir), CheckData(f.DataDir), ws, free);
