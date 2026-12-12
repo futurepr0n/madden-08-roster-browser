@@ -57,7 +57,7 @@ public class PlaybookService
         var samplesPath = Path.Combine(contentRoot, "samples", "GAMEDATA.dat");
         var tweakedPath = Path.Combine(contentRoot, "samples", "GAMEDATA-tweaked.dat");
         var uncompressedPath = Path.Combine(contentRoot, "samples", "GAMEDATA-uncompressed.dat");
-        var documentsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Madden NFL 08", "GAMEDATA.dat");
+        var documentsPath = Path.Combine(GameSettings.CurrentDataDir(), "GAMEDATA.dat");
         var originalDataPath = Path.GetFullPath(Path.Combine(contentRoot, "..", "..", "..", "orig", "pc", "data0", "GAMEDATA.dat"));
 
         // Priority: Gold Copy (all teams) > tweaked > uncompressed > user > original
@@ -479,7 +479,7 @@ public class PlaybookService
     /// Documents\Madden NFL 08, not the install's data0 folder (an edit installed only in data0 is ignored).
     /// </summary>
     public static string DefaultGameDataTarget =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Madden NFL 08", "GAMEDATA.dat");
+        Path.Combine(GameSettings.CurrentDataDir(), "GAMEDATA.dat");
 
     internal static bool IsGameRunning() =>
         System.Diagnostics.Process.GetProcessesByName("mainapp").Length > 0 ||
@@ -493,8 +493,10 @@ public class PlaybookService
         return InstallFile(WorkingPath, string.IsNullOrWhiteSpace(targetPath) ? DefaultGameDataTarget : targetPath, IsGameRunning);
     }
 
-    internal static InstallResult InstallFile(string source, string target, Func<bool> gameRunning)
+    internal static InstallResult InstallFile(string source, string target, Func<bool> gameRunning, GameWriteGuard? guard = null)
     {
+        if ((guard ?? GameWriteGuard.Default).IsProtected(target))
+            return new InstallResult { Success = false, Target = target, Error = "Installing into the game now goes through Install to Game (it keeps backups and can undo). Open the Install to Game page." };
         if (gameRunning())
             return new InstallResult { Success = false, Target = target, Error = "Madden is running; close the game before installing." };
         var dir = Path.GetDirectoryName(target);
@@ -536,17 +538,18 @@ public class PlaybookService
     {
         if (!HasPlaygroundCopy || _playgroundPath == null)
             return null;
-
-        // Create timestamped backup
-        var backupPath = _gamedataPath + $".backup_{DateTime.Now:yyyyMMdd_HHmmss}";
-        File.Copy(_gamedataPath, backupPath);
-
-        // Overwrite original with playground copy
-        File.Copy(_playgroundPath, _gamedataPath, true);
-
-        // Clear playground (user now has clean state)
+        var backupPath = CopyOverOriginal(_playgroundPath, _gamedataPath, GameWriteGuard.Default);
         ClearPlayground();
+        return backupPath;
+    }
 
+    /// <summary>Overwrites the opened file with the session copy (backup first). Refused for files in the game's folders.</summary>
+    internal static string CopyOverOriginal(string sessionCopy, string original, GameWriteGuard guard)
+    {
+        guard.Ensure(original);
+        var backupPath = original + $".backup_{DateTime.Now:yyyyMMdd_HHmmss}";
+        File.Copy(original, backupPath);
+        File.Copy(sessionCopy, original, true);
         return backupPath;
     }
 
@@ -576,7 +579,7 @@ public class PlaybookService
     /// </summary>
     /// <summary>DB_TEMPLATES.dat the game uses (mod layout: Documents\Madden NFL 08).</summary>
     public static string DefaultDbTemplatesPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Madden NFL 08", "DB_TEMPLATES.dat");
+        Path.Combine(GameSettings.CurrentDataDir(), "DB_TEMPLATES.dat");
 
     /// <summary>
     /// Playbooks as the game lists them (PLAB names, coach usage) when DB_TEMPLATES.dat is available;

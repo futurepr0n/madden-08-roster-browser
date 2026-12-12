@@ -32,6 +32,9 @@ public class GameSettings
             Path.Combine(root, "workspaces"));
     }
 
+    /// <summary>The game's data folder from the current user's settings (for code without DI).</summary>
+    public static string CurrentDataDir() => ForCurrentUser().Load().DataDir ?? "";
+
     static string? ReadRegistryInstallDir()
     {
         if (!OperatingSystem.IsWindows()) return null;

@@ -287,6 +287,7 @@ public class ImportController : ControllerBase
                     // Save changes if any rows were applied
                     if (appliedCount > 0)
                     {
+                        GameWriteGuard.Default.Ensure(_maddenService.CurrentFile);
                         api.CompactAndSave();
                     }
 

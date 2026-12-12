@@ -158,6 +158,7 @@ public class MaddenService : IDisposable
         try
         {
             if (_api == null) throw new InvalidOperationException("No file open");
+            GameWriteGuard.Default.Ensure(CurrentFile);
             _api.CompactAndSave();
             _dirty = false;
         }
