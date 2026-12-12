@@ -12,6 +12,7 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+builder.Services.AddSingleton(Madden08.Server.Services.GameSettings.ForCurrentUser());
 builder.Services.AddSingleton<MaddenService>();
 builder.Services.AddSingleton<PlaybookFileService>();
 builder.Services.AddSingleton<PlaybookService>();
