@@ -25,8 +25,8 @@ public static class ButtonLabels
 
     // DirectInput button order for an Xbox pad (the game's own Xbox 360 set uses this order).
     static readonly string[] XboxNames = ["A", "B", "X", "Y", "LB", "RB", "Back", "Start", "LClick", "RClick", "LT", "RT"];
-    // DirectInput order of a PlayStation pad read directly (not via DS4Windows/Steam).
-    static readonly string[] PlayStationNames = ["Square", "Cross", "Circle", "Triangle", "L1", "R1", "L2", "R2", "Share", "Options", "L3", "R3"];
+    // Same button order as the Xbox row (XInput-style order, which the icons also use): 1 Cross, 2 Circle, 3 Square, 4 Triangle.
+    static readonly string[] PlayStationNames = ["Cross", "Circle", "Square", "Triangle", "L1", "R1", "Share", "Options", "L3", "R3", "L2", "R2"];
 
     public static List<ButtonLabel> Read(string dbTemplatesPath)
     {

@@ -71,10 +71,16 @@ public static class WorkspaceFiles
     }
 
     /// <summary>Where a file was copied from, or null when that can't be re-read (unknown / legacy).</summary>
-    static string? SourceOf(WorkspaceManifest m, string rel, string origin)
+    internal static string? SourceOf(WorkspaceManifest m, string rel, string origin)
     {
         if (origin == "game") return m.GameDataDir == null ? null : Path.Combine(m.GameDataDir, rel);
-        if (origin == "install") return m.GameInstallDir == null ? null : Path.Combine(m.GameInstallDir, "data0", rel);
+        if (origin == "install")
+        {
+            if (m.GameInstallDir == null) return null;
+            var d0 = Path.Combine(m.GameInstallDir, "data0", rel);
+            var d1 = Path.Combine(m.GameInstallDir, "data1", rel);
+            return !File.Exists(d0) && File.Exists(d1) ? d1 : d0;   // some files (STADATA, controller icons) live in data1
+        }
         if (origin.StartsWith("folder:")) return Path.Combine(origin["folder:".Length..], rel);
         if (origin.StartsWith("file:")) return origin["file:".Length..];
         if (origin.StartsWith("swapped:")) return origin["swapped:".Length..];

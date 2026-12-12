@@ -10,10 +10,10 @@ namespace Madden08.Server.Services.ModKit.GamepadIcons;
 public static class IconComposer
 {
     /// <summary>Scales the glyph to fit 80% of the box (aspect kept), centred on transparent padding.</summary>
-    public static Image<Rgba32> Fit(Image<Rgba32> glyph, int w, int h)
+    public static Image<Rgba32> Fit(Image<Rgba32> glyph, int w, int h, double fraction = 0.8)
     {
         var result = new Image<Rgba32>(w, h, new Rgba32(0, 0, 0, 0));
-        int maxW = Math.Max(1, (int)Math.Round(w * 0.8)), maxH = Math.Max(1, (int)Math.Round(h * 0.8));
+        int maxW = Math.Max(1, (int)Math.Round(w * fraction)), maxH = Math.Max(1, (int)Math.Round(h * fraction));
         double s = Math.Min((double)maxW / glyph.Width, (double)maxH / glyph.Height);
         int nw = Math.Clamp((int)Math.Round(glyph.Width * s), 1, w), nh = Math.Clamp((int)Math.Round(glyph.Height * s), 1, h);
         using var scaled = glyph.Clone(c => c.Resize(nw, nh, KnownResamplers.Lanczos3));

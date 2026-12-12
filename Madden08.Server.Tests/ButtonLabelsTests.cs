@@ -68,8 +68,9 @@ public class ButtonLabelsTests
         {
             ButtonLabels.Apply(dbt, ButtonLabelStyle.PlayStation, null);
             var after = ButtonLabels.Read(dbt);
-            Assert.AreEqual("Square", Label(after, ButtonLabels.GenericGamePad, 0));
+            Assert.AreEqual("Cross", Label(after, ButtonLabels.GenericGamePad, 0));
             Assert.AreEqual("Triangle", Label(after, ButtonLabels.GenericGamePad, 3));
+            Assert.AreEqual("L2", Label(after, ButtonLabels.GenericGamePad, 10));
         }
         finally { File.Delete(dbt); }
     }
@@ -96,7 +97,7 @@ public class ButtonLabelsTests
         List<ButtonLabel> Set(params string[] t) =>
             t.Select((x, i) => new ButtonLabel(ButtonLabels.GenericGamePad, i, x)).ToList();
         Assert.AreEqual(ButtonLabelStyle.Xbox, ButtonLabels.Detect(Set("A", "B", "X", "Y")));
-        Assert.AreEqual(ButtonLabelStyle.PlayStation, ButtonLabels.Detect(Set("Square", "Cross")));
+        Assert.AreEqual(ButtonLabelStyle.PlayStation, ButtonLabels.Detect(Set("Cross", "Circle")));
         Assert.AreEqual(ButtonLabelStyle.Numbers, ButtonLabels.Detect(Set("1", "2", "3")));
     }
 }

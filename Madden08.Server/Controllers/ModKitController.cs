@@ -1,5 +1,6 @@
 using Madden08.Server.Services;
 using Madden08.Server.Services.ModKit;
+using Madden08.Server.Services.ModKit.GamepadIcons;
 using Madden08.Server.Services.Playbook;
 using Microsoft.AspNetCore.Mvc;
 
@@ -91,6 +92,107 @@ public class ModKitController : ControllerBase
         try { ButtonLabels.Apply(dbt, style, source); }
         catch (InvalidOperationException e) { return BadRequest(new { error = e.Message }); }
         return GetButtonLabels();
+    }
+
+    public record GamepadRequest(string Style);
+
+    static readonly HashSet<string> CustomNames = [.. Enumerable.Range(1, 12).Select(i => i.ToString()), "controller"];
+
+    /// <summary>Gamepad style place list (every place that shows buttons) and which custom PNGs exist.</summary>
+    [HttpGet("gamepad")]
+    public IActionResult GetGamepad()
+    {
+        if (Active() is not var (dir, m)) return BadRequest(new { error = "No active workspace" });
+        var f = _settings.Load();
+        var dbt = Path.Combine(dir, "DB_TEMPLATES.dat");
+        var custom = Path.Combine(dir, GamepadStyleApplier.CustomDirName);
+        return Ok(new
+        {
+            style = System.IO.File.Exists(dbt) ? ButtonLabels.Detect(ButtonLabels.Read(dbt)).ToString() : "Numbers",
+            places = GamepadPlaces.All.Select(p => new
+            {
+                name = p.Name, file = p.File, kind = p.Kind,
+                available = GamepadStyleApplier.Available(dir, f, m, p.File)
+            }),
+            custom = Directory.Exists(custom) ? Directory.GetFiles(custom, "*.png").Select(Path.GetFileNameWithoutExtension).ToList() : []
+        });
+    }
+
+    /// <summary>Applies a gamepad style to every mapped place in the workspace. Reaches the game with Install to Game.</summary>
+    [HttpPost("gamepad")]
+    public IActionResult SetGamepad([FromBody] GamepadRequest req)
+    {
+        if (Active() is not var (dir, m)) return BadRequest(new { error = "No active workspace" });
+        if (!Enum.TryParse<GamepadStyle>(req.Style, true, out var style) || !Enum.IsDefined(style))
+            return BadRequest(new { error = "Style must be Numbers, Xbox, PlayStation or Custom" });
+        lock (OpLock)
+        {
+            try
+            {
+                return Ok(GamepadStyleApplier.Apply(dir, m, style, Path.Combine(dir, GamepadStyleApplier.CustomDirName), _settings.Load(), () => _roster.IsDirty));
+            }
+            catch (Exception e) when (e is InvalidOperationException or IOException) { return BadRequest(new { error = e.Message }); }
+        }
+    }
+
+    /// <summary>PNG of one button's icon in a style (button 1-12, or "controller" for the pad picture).</summary>
+    [HttpGet("gamepad/preview/{style}/{button}")]
+    public IActionResult GamepadPreview(string style, string button)
+    {
+        if (Active() is not var (dir, m)) return BadRequest(new { error = "No active workspace" });
+        if (!Enum.TryParse<GamepadStyle>(style, true, out var st) || !CustomNames.Contains(button)) return BadRequest(new { error = "Unknown style or button" });
+        var customDir = Path.Combine(dir, GamepadStyleApplier.CustomDirName);
+        var f = _settings.Load();
+        // Xbox icons come from the controller icons file: the workspace's, else the install folder's
+        var iconsDir = System.IO.File.Exists(Path.Combine(dir, IconSets.IconsFile)) ? dir
+            : Path.GetDirectoryName(GamepadStyleApplier.InstallFile(f.InstallDir ?? m.GameInstallDir, IconSets.IconsFile)) ?? dir;
+        SixLabors.ImageSharp.Image<SixLabors.ImageSharp.PixelFormats.Rgba32>? img = null;
+        try
+        {
+            if (button == "controller") img = IconSets.ControllerPicture(st, customDir);
+            else
+            {
+                var set = IconSets.Load(st, iconsDir, customDir);
+                var b = int.Parse(button);
+                if (set.Remove(b, out var one)) { img = one; }
+                foreach (var other in set.Values) other.Dispose();
+            }
+            if (img == null) return NotFound();
+            using var ms = new MemoryStream();
+            SixLabors.ImageSharp.ImageExtensions.SaveAsPng(img, ms);
+            return File(ms.ToArray(), "image/png");
+        }
+        finally { img?.Dispose(); }
+    }
+
+    /// <summary>Saves the user's PNG for a button (1-12) or "controller" under the workspace's _gamepad_custom folder.</summary>
+    [HttpPost("gamepad/custom/{button}")]
+    [RequestSizeLimit(8_000_000)]
+    public IActionResult UploadGamepadCustom(string button, IFormFile file)
+    {
+        if (Active() is not var (dir, _)) return BadRequest(new { error = "No active workspace" });
+        if (!CustomNames.Contains(button)) return BadRequest(new { error = "Button must be 1-12 or controller" });
+        if (file == null || file.Length == 0) return BadRequest(new { error = "No file" });
+        try
+        {
+            using var img = SixLabors.ImageSharp.Image.Load<SixLabors.ImageSharp.PixelFormats.Rgba32>(file.OpenReadStream());
+            var custom = Path.Combine(dir, GamepadStyleApplier.CustomDirName);
+            Directory.CreateDirectory(custom);
+            SixLabors.ImageSharp.ImageExtensions.SaveAsPng(img, Path.Combine(custom, $"{button}.png"));
+            return Ok(new { button, width = img.Width, height = img.Height });
+        }
+        catch (SixLabors.ImageSharp.UnknownImageFormatException) { return BadRequest(new { error = "That file is not a picture ImageSharp can read (use PNG)." }); }
+        catch (SixLabors.ImageSharp.InvalidImageContentException) { return BadRequest(new { error = "That picture is damaged." }); }
+    }
+
+    [HttpDelete("gamepad/custom/{button}")]
+    public IActionResult DeleteGamepadCustom(string button)
+    {
+        if (Active() is not var (dir, _)) return BadRequest(new { error = "No active workspace" });
+        if (!CustomNames.Contains(button)) return BadRequest(new { error = "Button must be 1-12 or controller" });
+        var f = Path.Combine(dir, GamepadStyleApplier.CustomDirName, $"{button}.png");
+        if (System.IO.File.Exists(f)) System.IO.File.Delete(f);
+        return Ok(new { button });
     }
 
     public record RosterTargetsRequest(List<string> Files);
