@@ -664,6 +664,15 @@ export const workspaceApi = {
     const res = await api.post('/workspace/create', { source });
     return res.data;
   },
+  // mode: 'game' | 'folder' | 'file'
+  preview: async (mode, path) => (await api.get('/workspace/create-preview', { params: { mode, path: path || undefined } })).data,
+  createFrom: async (mode, path, slot) => (await api.post('/workspace/create', { mode, path: path || null, slot: slot || null })).data,
+  upgrade: async (id) => (await api.post(`/workspace/upgrade/${id}`)).data,
+  cancelCreate: async (id) => (await api.post(`/workspace/create-cancel/${id}`)).data,
+  files2: async () => (await api.get('/workspace/files2')).data,
+  replace: async (relPath, newFile) => (await api.post('/workspace/replace', { relPath, newFile })).data,
+  undoSwap: async (relPath) => (await api.post('/workspace/undo-swap', { relPath })).data,
+  reset: async (relPath, useCurrentSource) => (await api.post('/workspace/reset', { relPath, useCurrentSource: !!useCurrentSource })).data,
   getCreateProgress: async (id) => {
     const res = await api.get(`/workspace/create-progress/${id}`);
     return res.data;
@@ -746,4 +755,9 @@ export const packApi = {
   apply: async (file, overwrite) => (await api.post('/modkit/pack/apply', packForm(file, { overwrite: overwrite.join(',') }))).data,
   franchises: async () => (await api.get('/modkit/pack/franchises')).data,
   applyFranchises: async (file, names, overwriteAll) => (await api.post('/modkit/pack/franchise', packForm(file, { names: names.join('|'), overwriteAll: String(!!overwriteAll) }))).data,
+};
+
+export const settingsApi = {
+  get: async () => (await api.get('/settings')).data,
+  save: async (folders) => (await api.post('/settings', folders)).data,
 };

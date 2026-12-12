@@ -25,6 +25,10 @@ import DebugEntries from './components/DebugEntries';
 import ImageEditor from './components/ImageEditor';
 import { WorkspacePicker } from './components/WorkspacePicker';
 import { WorkspaceInstallPanel } from './components/WorkspaceInstallPanel';
+import { WorkspaceFiles } from './components/WorkspaceFiles';
+import { GamepadPanel } from './components/GamepadPanel';
+import { NeedsWorkspace } from './components/NeedsWorkspace';
+import { GameSetup } from './components/GameSetup';
 import { PackPanel } from './components/PackPanel';
 import './index.css';
 
@@ -241,14 +245,26 @@ function AppContent() {
     };
 
     // Workspace handler — only sets active workspace, no auto-loading
-    const handleWorkspaceActivated = (workspace) => {
+    const handleWorkspaceActivated = async (workspace) => {
         setCurrentWorkspace({
             id: workspace.id,
             source: workspace.source,
+            description: workspace.description,
             fileCount: workspace.fileCount,
             totalSizeFormatted: workspace.totalSizeFormatted
         });
-        navigate('/');
+        // A workspace made "from a file" opens that file.
+        const f = workspace.openOnStart;
+        const lower = (f || '').toLowerCase();
+        if (lower.endsWith('.ros') || lower.endsWith('.fra')) {
+            try {
+                const r = await workspaceApi.openFile(f, 'roster');
+                setCurrentFile({ path: r.path, originalName: r.displayName || r.fileName });
+            } catch (e) { console.warn('Open roster:', e.message); }
+            navigate('/');
+        } else if (lower.endsWith('gamedata.dat')) navigate('/playbook-manager');
+        else if (f && !lower.endsWith('db_templates.dat')) navigate('/workspace-files');
+        else navigate('/');
     };
 
     // Called from PlaygroundFilePicker when a roster file is opened
@@ -423,6 +439,7 @@ function AppContent() {
 
     // Wrapper for roster pages: show PlaygroundFilePicker if no file loaded
     const RosterPage = ({ component: Component, ...props }) => {
+        if (!currentWorkspace) return <NeedsWorkspace what="roster editing" />;
         if (!currentFile) {
             return (
                 <PlaygroundFilePicker
@@ -496,7 +513,6 @@ function AppContent() {
                         !currentWorkspace ? (
                             <WorkspacePicker
                                 onWorkspaceActivated={handleWorkspaceActivated}
-                                onManualLoad={() => navigate('/upload')}
                             />
                         ) : !currentFile ? (
                             <PlaygroundFilePicker
@@ -552,6 +568,9 @@ function AppContent() {
                     } />
 
                     {/* Other pages */}
+                    <Route path="/gamepad" element={<GamepadPanel currentWorkspace={currentWorkspace} />} />
+                    <Route path="/workspace-files" element={<WorkspaceFiles currentWorkspace={currentWorkspace} />} />
+                    <Route path="/setup" element={<GameSetup title="Game folders" />} />
                     <Route path="/install" element={<WorkspaceInstallPanel currentWorkspace={currentWorkspace} />} />
                     <Route path="/packs" element={<PackPanel currentWorkspace={currentWorkspace} />} />
                     <Route path="/explorer" element={<TableExplorer currentFile={currentFile} currentPlaybookFile={currentPlaybookFile} onFileLoaded={handleFileOpened} />} />
@@ -570,7 +589,6 @@ function AppContent() {
                         !currentWorkspace ? (
                             <WorkspacePicker
                                 onWorkspaceActivated={handleWorkspaceActivated}
-                                onManualLoad={() => navigate('/upload')}
                             />
                         ) : (
                             <PlaygroundFilePicker
@@ -581,12 +599,11 @@ function AppContent() {
                             />
                         )
                     } />
-                    <Route path="/upload" element={<FileLoader onFileOpened={handleFileOpened} onTerfLoaded={setCurrentTerf} onPlaybookFileLoaded={setCurrentPlaybookFile} />} />
+                    <Route path="/upload" element={<Navigate to="/" replace />} />
                     <Route path="*" element={
                         currentWorkspace ? <Navigate to="/" replace /> : (
                             <WorkspacePicker
                                 onWorkspaceActivated={handleWorkspaceActivated}
-                                onManualLoad={() => navigate('/upload')}
                             />
                         )
                     } />

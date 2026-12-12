@@ -13,6 +13,8 @@ public class WorkspaceService
 {
     private readonly string _samplesDir;
     private readonly string _playgroundDir;
+    private readonly GameSettings _settings;
+    private readonly ConcurrentDictionary<string, bool> _cancel = new();
     private readonly MaddenService _maddenService;
     private readonly PlaybookService _playbookService;
     private readonly PlaybookFileService _playbookFileService;
@@ -34,8 +36,10 @@ public class WorkspaceService
         MaddenService maddenService,
         PlaybookService playbookService,
         PlaybookFileService playbookFileService,
-        PortraitService portraitService)
+        PortraitService portraitService,
+        GameSettings settings)
     {
+        _settings = settings;
         _env = env;
         _maddenService = maddenService;
         _playbookService = playbookService;
@@ -57,121 +61,65 @@ public class WorkspaceService
         var sourceDir = Path.Combine(_samplesDir, source);
         if (!Directory.Exists(sourceDir))
             throw new DirectoryNotFoundException($"Source directory not found: {source}");
+        return Create("folder", sourceDir, null);
+    }
 
-        var timestamp = DateTime.Now.ToString("yyyyMMdd_HHmmss");
-        var workspaceId = $"{source}_{timestamp}";
-        var workspaceDir = Path.Combine(_playgroundDir, workspaceId);
-        Directory.CreateDirectory(workspaceDir);
+    /// <summary>Workspaces live in the configured folder; older ones may still be in the server's playground.</summary>
+    public string WorkspacesRoot => _settings.Load().WorkspacesDir;
 
-        // Create extracted directory
-        var extractedDir = Path.Combine(workspaceDir, "_extracted");
-        Directory.CreateDirectory(extractedDir);
+    public string ResolveDir(string workspaceId)
+    {
+        if (workspaceId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || workspaceId.Contains(".."))
+            throw new ArgumentException("Invalid workspace id.");
+        var d = Path.Combine(WorkspacesRoot, workspaceId);
+        return Directory.Exists(d) ? d : Path.Combine(_playgroundDir, workspaceId);
+    }
 
-        // Get all files to copy
-        var filesToCopy = Directory.GetFiles(sourceDir)
-            .Select(f => Path.GetFileName(f))
-            .ToList();
+    public ModKit.CreatePreview PreviewCreate(string mode, string? path) =>
+        ModKit.WorkspaceCreator.Preview(mode, path, _settings.Load());
 
-        // Initialize progress tracker
-        var progress = new CopyProgress
+    /// <summary>
+    /// Starts a full-copy workspace (mode game | folder | file). Checks space and the file's slot first, then copies
+    /// in the background; poll GetCopyProgress. Failures and cancels delete the partial workspace.
+    /// </summary>
+    public WorkspaceInfo Create(string mode, string? path, string? slot)
+    {
+        var folders = _settings.Load();
+        var pv = ModKit.WorkspaceCreator.Preview(mode, path, folders);
+        if (!pv.Enough)
+            throw new IOException($"Not enough free space: this workspace needs {FormatSize(pv.TotalBytes)} plus 1 GB spare; {FormatSize(pv.FreeBytes)} is free.");
+        if (mode == "file" && pv.Slot == null && slot == null)
+            throw new ArgumentException("choose where this file goes");
+        var id = $"{mode}_{DateTime.Now:yyyyMMdd_HHmmss}";
+        var dir = Path.Combine(folders.WorkspacesDir, id);
+        var progress = new CopyProgress { WorkspaceId = id, TotalFiles = pv.FileCount };
+        _copyProgress[id] = progress;
+        _ = Task.Run(() =>
         {
-            TotalFiles = filesToCopy.Count,
-            CopiedFiles = 0,
-            CurrentFile = "",
-            Done = false,
-            WorkspaceId = workspaceId
-        };
-        _copyProgress[workspaceId] = progress;
-
-        // Write initial manifest (before copy completes)
-        var manifest = new WorkspaceManifest
-        {
-            Id = workspaceId,
-            Source = source,
-            SourceDirectory = sourceDir,
-            Created = DateTime.Now,
-            CopiedFiles = [],
-            Description = $"{source} workspace"
-        };
-        var manifestPath = Path.Combine(workspaceDir, "workspace.json");
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
-
-        // Start async copy in background
-        _ = Task.Run(() => CopyFilesAsync(sourceDir, workspaceDir, filesToCopy, workspaceId, manifest));
-
-        Console.WriteLine($"[WorkspaceService] Created workspace: {workspaceId}, starting async copy of {filesToCopy.Count} files");
-
+            try
+            {
+                ModKit.WorkspaceCreator.Create(dir, id, mode, path, slot, folders,
+                    cancelled: () => _cancel.ContainsKey(id),
+                    onFile: (rel, size) => { progress.CurrentFile = rel; progress.CurrentFileSize = size; progress.CopiedFiles++; });
+            }
+            catch (Exception e) { progress.Error = e.Message; progress.Cancelled = e is OperationCanceledException; }
+            finally { progress.Done = true; progress.CurrentFile = ""; _cancel.TryRemove(id, out _); }
+        });
         return new WorkspaceInfo
         {
-            Id = workspaceId,
-            Source = source,
-            Created = manifest.Created,
-            Description = manifest.Description,
-            CopiedFiles = filesToCopy,
-            FileCount = filesToCopy.Count,
-            TotalSize = filesToCopy.Sum(f =>
-            {
-                var p = Path.Combine(sourceDir, f);
-                return File.Exists(p) ? new FileInfo(p).Length : 0;
-            }),
-            TotalSizeFormatted = FormatSize(filesToCopy.Sum(f =>
-            {
-                var p = Path.Combine(sourceDir, f);
-                return File.Exists(p) ? new FileInfo(p).Length : 0;
-            })),
-            WorkspaceDir = workspaceDir
+            Id = id, Source = mode, Created = DateTime.Now, Description = pv.Slot ?? mode,
+            FileCount = pv.FileCount, TotalSize = pv.TotalBytes, TotalSizeFormatted = FormatSize(pv.TotalBytes), WorkspaceDir = dir
         };
     }
 
-    private async Task CopyFilesAsync(string sourceDir, string workspaceDir, List<string> filesToCopy, string workspaceId, WorkspaceManifest manifest)
+    public void CancelCreate(string workspaceId) => _cancel[workspaceId] = true;
+
+    /// <summary>Moves an older workspace into the workspaces folder and fills what it lacks from the game.</summary>
+    public WorkspaceInfo UpgradeLegacy(string workspaceId)
     {
-        var copiedFiles = new List<string>();
-
-        foreach (var fileName in filesToCopy)
-        {
-            var srcPath = Path.Combine(sourceDir, fileName);
-            var destPath = Path.Combine(workspaceDir, fileName);
-
-            if (_copyProgress.TryGetValue(workspaceId, out var progress))
-            {
-                progress.CurrentFile = fileName;
-                progress.CurrentFileSize = File.Exists(srcPath) ? new FileInfo(srcPath).Length : 0;
-            }
-
-            try
-            {
-                // Use async file copy for large files
-                using var sourceStream = new FileStream(srcPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
-                using var destStream = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, true);
-                await sourceStream.CopyToAsync(destStream);
-
-                copiedFiles.Add(fileName);
-                Console.WriteLine($"[WorkspaceService] Copied: {fileName} ({FormatSize(new FileInfo(destPath).Length)})");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[WorkspaceService] Error copying {fileName}: {ex.Message}");
-            }
-
-            if (_copyProgress.TryGetValue(workspaceId, out var p2))
-            {
-                p2.CopiedFiles = copiedFiles.Count;
-            }
-        }
-
-        // Update manifest with final file list and the baseline
-        manifest.CopiedFiles = copiedFiles;
-        manifest.SourceHashes = ModKit.WorkspaceBaseline.HashFolder(workspaceDir);
-        var manifestPath = Path.Combine(workspaceDir, "workspace.json");
-        File.WriteAllText(manifestPath, JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
-
-        if (_copyProgress.TryGetValue(workspaceId, out var final))
-        {
-            final.Done = true;
-            final.CurrentFile = "";
-        }
-
-        Console.WriteLine($"[WorkspaceService] Copy complete: {copiedFiles.Count}/{filesToCopy.Count} files");
+        if (workspaceId == ActiveWorkspaceId) throw new InvalidOperationException("Close this workspace before upgrading it.");
+        var dest = ModKit.WorkspaceLegacy.Upgrade(ResolveDir(workspaceId), _settings.Load());
+        return ListWorkspaces().First(w => w.WorkspaceDir.Equals(dest, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -207,7 +155,7 @@ public class WorkspaceService
     /// </summary>
     public WorkspaceInfo ActivateWorkspace(string workspaceId)
     {
-        var workspaceDir = Path.Combine(_playgroundDir, workspaceId);
+        var workspaceDir = ResolveDir(workspaceId);
         var manifestPath = Path.Combine(workspaceDir, "workspace.json");
 
         if (!File.Exists(manifestPath))
@@ -226,9 +174,9 @@ public class WorkspaceService
         Console.WriteLine($"[WorkspaceService] Activated workspace: {workspaceId}");
 
         // Get actual files in the workspace
-        var files = Directory.GetFiles(workspaceDir)
-            .Where(f => !Path.GetFileName(f).Equals("workspace.json", StringComparison.OrdinalIgnoreCase))
-            .Select(f => Path.GetFileName(f))
+        var files = Directory.EnumerateFiles(workspaceDir, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(workspaceDir, f))
+            .Where(f => !ModKit.WorkspaceCopyRules.IsBookkeeping(f))
             .ToList();
 
         return new WorkspaceInfo
@@ -242,7 +190,8 @@ public class WorkspaceService
             TotalSize = files.Sum(f => new FileInfo(Path.Combine(workspaceDir, f)).Length),
             TotalSizeFormatted = FormatSize(files.Sum(f => new FileInfo(Path.Combine(workspaceDir, f)).Length)),
             WorkspaceDir = workspaceDir,
-            IsActive = true
+            IsActive = true,
+            OpenOnStart = manifest.OpenOnStart
         };
     }
 
@@ -253,10 +202,8 @@ public class WorkspaceService
     {
         var result = new List<WorkspaceInfo>();
 
-        if (!Directory.Exists(_playgroundDir))
-            return result;
-
-        foreach (var dir in Directory.GetDirectories(_playgroundDir))
+        var roots = new[] { WorkspacesRoot, _playgroundDir }.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase);
+        foreach (var dir in roots.SelectMany(Directory.GetDirectories))
         {
             var manifestPath = Path.Combine(dir, "workspace.json");
             if (!File.Exists(manifestPath))
@@ -268,8 +215,8 @@ public class WorkspaceService
                 var manifest = JsonSerializer.Deserialize<WorkspaceManifest>(json);
                 if (manifest == null) continue;
 
-                var files = Directory.GetFiles(dir)
-                    .Where(f => !Path.GetFileName(f).Equals("workspace.json", StringComparison.OrdinalIgnoreCase))
+                var files = Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+                    .Where(f => !ModKit.WorkspaceCopyRules.IsBookkeeping(Path.GetRelativePath(dir, f)))
                     .ToList();
 
                 var totalSize = files.Sum(f => new FileInfo(f).Length);
@@ -280,12 +227,13 @@ public class WorkspaceService
                     Source = manifest.Source,
                     Created = manifest.Created,
                     Description = manifest.Description,
-                    CopiedFiles = files.Select(f => Path.GetFileName(f)).ToList(),
+                    CopiedFiles = files.Select(f => Path.GetRelativePath(dir, f)).ToList(),
                     FileCount = files.Count,
                     TotalSize = totalSize,
                     TotalSizeFormatted = FormatSize(totalSize),
                     WorkspaceDir = dir,
-                    IsActive = manifest.Id == ActiveWorkspaceId
+                    IsActive = manifest.Id == ActiveWorkspaceId,
+                    Legacy = ModKit.WorkspaceLegacy.IsLegacy(manifest)
                 });
             }
             catch
@@ -348,7 +296,7 @@ public class WorkspaceService
             SourceName = null;
         }
 
-        var workspaceDir = Path.Combine(_playgroundDir, workspaceId);
+        var workspaceDir = ResolveDir(workspaceId);
         if (Directory.Exists(workspaceDir))
         {
             Directory.Delete(workspaceDir, true);
@@ -405,13 +353,13 @@ public class WorkspaceService
         var result = new List<WorkspaceFileInfo>();
 
         // Get files from workspace dir
-        foreach (var filePath in Directory.GetFiles(WorkspaceDirectory))
+        foreach (var filePath in Directory.EnumerateFiles(WorkspaceDirectory, "*", SearchOption.AllDirectories))
         {
-            var fileName = Path.GetFileName(filePath);
-            if (fileName.Equals("workspace.json", StringComparison.OrdinalIgnoreCase))
+            var fileName = Path.GetRelativePath(WorkspaceDirectory, filePath);   // e.g. Rosters\x.ros
+            if (ModKit.WorkspaceCopyRules.IsBookkeeping(fileName))
                 continue;
 
-            var fileType = ClassifyFile(fileName);
+            var fileType = ClassifyFile(Path.GetFileName(fileName));
             result.Add(new WorkspaceFileInfo
             {
                 FileName = fileName,
@@ -708,6 +656,14 @@ public class WorkspaceManifest
     public bool BaselineComputedLate { get; set; }
     /// <summary>Roster files (in the game's Rosters folder) that installs also write roster changes into.</summary>
     public List<string> RosterTargets { get; set; } = [];
+    /// <summary>game | folder | file | legacy (empty = created before modes existed).</summary>
+    public string Mode { get; set; } = "";
+    /// <summary>Relative path → game | folder:&lt;path&gt; | file:&lt;path&gt; | swapped:&lt;path&gt; | install | unknown.</summary>
+    public Dictionary<string, string> Origins { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public string? OpenOnStart { get; set; }
+    public List<string> Skipped { get; set; } = [];
+    public string? GameDataDir { get; set; }
+    public string? GameInstallDir { get; set; }
 }
 
 public class CopyProgress
@@ -718,6 +674,8 @@ public class CopyProgress
     public string CurrentFile { get; set; } = "";
     public long CurrentFileSize { get; set; }
     public bool Done { get; set; }
+    public string? Error { get; set; }
+    public bool Cancelled { get; set; }
 }
 
 public record WorkspaceInfo
@@ -732,6 +690,9 @@ public record WorkspaceInfo
     public string TotalSizeFormatted { get; init; } = "";
     public string WorkspaceDir { get; init; } = "";
     public bool IsActive { get; init; }
+    /// <summary>The file a "From a file" workspace was made for (opened after creation).</summary>
+    public string? OpenOnStart { get; init; }
+    public bool Legacy { get; init; }
 }
 
 public record WorkspaceFileInfo

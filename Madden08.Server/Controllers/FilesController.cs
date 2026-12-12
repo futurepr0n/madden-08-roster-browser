@@ -130,9 +130,7 @@ public class FilesController : ControllerBase
         }
 
         // 3. Check user's Madden folder for modified playbooks
-        var userGamedata = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            "Madden NFL 08", "GAMEDATA.dat");
+        var userGamedata = Path.Combine(GameSettings.CurrentDataDir(), "GAMEDATA.dat");
         if (System.IO.File.Exists(userGamedata) && seenPaths.Add(userGamedata))
         {
             var info = new FileInfo(userGamedata);
@@ -785,7 +783,7 @@ public class FilesController : ControllerBase
             _samplesDir,
             Path.GetFullPath(Path.Combine(_samplesDir, "..")),
             _origPcDataDir,
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "Madden NFL 08")
+            GameSettings.CurrentDataDir()
         };
 
         foreach (var dir in searchPaths)

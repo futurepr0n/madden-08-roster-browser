@@ -73,6 +73,13 @@ api.Reload();                // Discard changes, re-read file
 ### 6. No Add/Delete Operations
 You cannot create new players/teams or delete records. You can only modify existing records (e.g., move players to Free Agency).
 
+### 7. Workspace-first; never write to the game
+All editing happens in a workspace: a full recursive copy of the game data folder (Settings → `GameSettings`), made by
+`ModKit/WorkspaceCreator` (modes game / folder / file; origins and baseline in `workspace.json`). The workspace root
+mirrors `Documents\Madden NFL 08`; bookkeeping lives in `_`-prefixed folders. `GameWriteGuard` refuses saves under the
+game's data/install folders; only `ModKit/ModInstaller` (Install to Game) writes there. Don't add code that writes to
+game paths or reads `MyDocuments` directly: use `GameSettings`.
+
 ## Key Files
 
 - `Madden08.API/src/MaddenAPI.cs` - Main API facade with lazy-loaded table properties

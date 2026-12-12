@@ -12,6 +12,12 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
+builder.Services.AddSingleton(Madden08.Server.Services.GameSettings.ForCurrentUser());
+{
+    var root = builder.Environment.ContentRootPath;
+    Madden08.Server.Services.GameWriteGuard.Default = new(() => Madden08.Server.Services.GameSettings.ForCurrentUser().Load(),
+        () => [Path.Combine(root, "playground"), Path.Combine(root, "uploads"), Path.GetTempPath()]);
+}
 builder.Services.AddSingleton<MaddenService>();
 builder.Services.AddSingleton<PlaybookFileService>();
 builder.Services.AddSingleton<PlaybookService>();

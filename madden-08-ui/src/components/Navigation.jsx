@@ -18,6 +18,8 @@ const navItems = [
     { path: '/logos', label: 'Art Explorer' },
     { path: '/analysis', label: 'File Analysis' },
     { path: '/debug-entries', label: 'Debug' },
+    { path: '/gamepad', label: 'Gamepad' },
+    { path: '/workspace-files', label: 'Workspace Files' },
     { path: '/install', label: 'Install to Game' },
     { path: '/packs', label: 'Packs' }
 ];

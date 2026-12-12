@@ -29,7 +29,9 @@ public static class InstallSetBuilder
             rosterSource = extracted;
         else
         {
-            var rosters = files.Where(f => f.EndsWith(".ros", StringComparison.OrdinalIgnoreCase)).ToList();
+            // Older flat workspaces keep the edited roster at the top level; push it into the chosen roster files.
+            // Rosters inside folders (Rosters\x.ros) mirror the game and install to their own path instead.
+            var rosters = files.Where(f => f.EndsWith(".ros", StringComparison.OrdinalIgnoreCase) && !f.Contains('\\')).ToList();
             if (rosters.Count > 0) rosterSource = Path.Combine(workspaceDir, rosters[0]);
             if (rosters.Count > 1)
                 warnings.Add($"Several roster files changed; '{rosters[0]}' is the one written into the game's roster file(s).");

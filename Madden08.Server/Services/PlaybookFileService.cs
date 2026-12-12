@@ -44,6 +44,7 @@ public class PlaybookFileService : IDisposable
         try
         {
             if (_api == null) throw new InvalidOperationException("No playbook file open");
+            GameWriteGuard.Default.Ensure(CurrentFile);
             _api.CompactAndSave();
         }
         finally { _lock.Release(); }

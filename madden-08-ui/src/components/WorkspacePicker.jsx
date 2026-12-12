@@ -1,378 +1,160 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { workspaceApi } from '../api';
+import React, { useEffect, useRef, useState } from 'react';
+import { workspaceApi, settingsApi } from '../api';
+import { GameSetup } from './GameSetup';
+
+const size = (b) => b >= 1073741824 ? `${(b / 1073741824).toFixed(1)} GB` : `${(b / 1048576).toFixed(0)} MB`;
+
+const MODES = [
+    { mode: 'game', title: 'From my game', text: 'Copies your game data folder as it is.' },
+    { mode: 'folder', title: 'From a folder', text: "Someone's mod folder. Anything it doesn't have comes from your game.", ask: 'Folder path' },
+    { mode: 'file', title: 'From a file', text: "One file (.ros, .fra, GAMEDATA.dat, DB_TEMPLATES.dat…) replaces your game's copy; everything else comes from your game.", ask: 'File path' },
+];
 
 /**
- * WorkspacePicker - Landing page for selecting or creating a workspace session.
- *
- * Two sections:
- * 1. Start New Session - pick modded or original (copies ALL files with progress)
- * 2. Resume Session - list existing workspace playgrounds
+ * Home page. Step 1: game folders (setup). Step 2: start a workspace (always a full copy of the game data folder,
+ * so originals are never touched) or open an existing one.
  */
-export function WorkspacePicker({ onWorkspaceActivated, onManualLoad }) {
-    const [sources, setSources] = useState([]);
+export function WorkspacePicker({ onWorkspaceActivated }) {
+    const [settings, setSettings] = useState(null);
     const [workspaces, setWorkspaces] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [activatingWorkspace, setActivatingWorkspace] = useState(null);
+    const [samples, setSamples] = useState([]);
     const [error, setError] = useState(null);
+    const [mode, setMode] = useState(null);
+    const [path, setPath] = useState('');
+    const [preview, setPreview] = useState(null);
+    const [slot, setSlot] = useState('');
+    const [creating, setCreating] = useState(null);   // { id, progress }
+    const [busy, setBusy] = useState(false);
+    const poll = useRef(null);
 
-    // Copy progress state
-    const [copyingSource, setCopyingSource] = useState(null); // source name being copied
-    const [copyProgress, setCopyProgress] = useState(null); // { totalFiles, copiedFiles, currentFile, done }
-    const [createdWorkspaceId, setCreatedWorkspaceId] = useState(null);
-    const pollRef = useRef(null);
-
-    useEffect(() => {
-        const fetchData = async () => {
-            try {
-                setLoading(true);
-                const [sourcesData, workspacesData] = await Promise.all([
-                    workspaceApi.getSources(),
-                    workspaceApi.list()
-                ]);
-                setSources(sourcesData);
-                setWorkspaces(workspacesData);
-            } catch (err) {
-                setError(err.message);
-            } finally {
-                setLoading(false);
-            }
-        };
-        fetchData();
-
-        return () => {
-            if (pollRef.current) clearInterval(pollRef.current);
-        };
-    }, []);
-
-    const handleCreate = async (sourceName) => {
-        setCopyingSource(sourceName);
-        setCopyProgress(null);
-        setError(null);
-
+    const refresh = async () => {
         try {
-            const workspace = await workspaceApi.create(sourceName);
-            setCreatedWorkspaceId(workspace.id);
+            const [st, list, src] = await Promise.all([settingsApi.get(), workspaceApi.list(), workspaceApi.getSources().catch(() => [])]);
+            setSettings(st); setWorkspaces(list); setSamples(src);
+        } catch (e) { setError(e.message); }
+    };
+    useEffect(() => { refresh(); return () => clearInterval(poll.current); }, []);
 
-            // Start polling for progress
-            pollRef.current = setInterval(async () => {
+    const ready = settings && settings.data.ok && settings.workspaces.ok;
+    if (!settings) return <div style={{ padding: '2rem', opacity: 0.8 }}>{error || 'Loading…'}</div>;
+    if (!ready) return <GameSetup onReady={refresh} />;
+
+    const errText = (e) => e.response?.data?.error || e.message;
+    const choose = (m) => { setMode(m); setPath(''); setPreview(null); setSlot(''); setError(null); if (m === 'game') doPreview('game', ''); };
+    const doPreview = async (m, p) => {
+        setBusy(true); setError(null); setPreview(null);
+        try { const pv = await workspaceApi.preview(m, p); setPreview(pv); setSlot(pv.slot || ''); }
+        catch (e) { setError(errText(e)); }
+        finally { setBusy(false); }
+    };
+    const open = async (id) => {
+        setBusy(true); setError(null);
+        try { onWorkspaceActivated(await workspaceApi.activate(id)); }
+        catch (e) { setError(errText(e)); setBusy(false); }
+    };
+    const create = async () => {
+        setError(null);
+        try {
+            const ws = await workspaceApi.createFrom(mode, path, slot);
+            setCreating({ id: ws.id, progress: { copiedFiles: 0, totalFiles: ws.fileCount } });
+            poll.current = setInterval(async () => {
                 try {
-                    const progress = await workspaceApi.getCreateProgress(workspace.id);
-                    setCopyProgress(progress);
-
-                    if (progress.done) {
-                        clearInterval(pollRef.current);
-                        pollRef.current = null;
-
-                        // Auto-activate the workspace
-                        const activated = await workspaceApi.activate(workspace.id);
-                        setCopyingSource(null);
-                        setCopyProgress(null);
-                        setCreatedWorkspaceId(null);
-                        onWorkspaceActivated(activated);
+                    const p = await workspaceApi.getCreateProgress(ws.id);
+                    setCreating({ id: ws.id, progress: p });
+                    if (p.done) {
+                        clearInterval(poll.current);
+                        if (p.error) { setError(p.cancelled ? 'Cancelled — the partial copy was removed.' : p.error); setCreating(null); }
+                        else open(ws.id);
                     }
-                } catch (err) {
-                    console.error('Progress poll error:', err);
-                }
-            }, 500);
-        } catch (err) {
-            setError(err.message);
-            setCopyingSource(null);
-        }
+                } catch (e) { clearInterval(poll.current); setError(errText(e)); setCreating(null); }
+            }, 700);
+        } catch (e) { setError(errText(e)); }
+    };
+    const remove = async (w) => {
+        if (!window.confirm(`Delete workspace "${w.description || w.id}"? This frees ${w.totalSizeFormatted}. Your game files are not affected.`)) return;
+        try { await workspaceApi.delete(w.id); refresh(); } catch (e) { setError(errText(e)); }
     };
 
-    const handleActivate = async (workspaceId) => {
-        setActivatingWorkspace(workspaceId);
-        setError(null);
-        try {
-            const workspace = await workspaceApi.activate(workspaceId);
-            onWorkspaceActivated(workspace);
-        } catch (err) {
-            setError(err.message);
-        } finally {
-            setActivatingWorkspace(null);
-        }
-    };
-
-    const handleDelete = async (workspaceId) => {
-        if (!window.confirm('Delete this workspace? This cannot be undone.')) return;
-        try {
-            await workspaceApi.delete(workspaceId);
-            setWorkspaces(prev => prev.filter(w => w.id !== workspaceId));
-        } catch (err) {
-            setError(err.message);
-        }
-    };
-
-    const formatDate = (dateStr) => {
-        const date = new Date(dateStr);
-        return date.toLocaleDateString('en-US', {
-            month: 'short', day: 'numeric', year: 'numeric',
-            hour: 'numeric', minute: '2-digit'
-        });
-    };
-
-    const formatSize = (bytes) => {
-        if (!bytes) return '';
-        if (bytes < 1024) return `${bytes} B`;
-        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-        if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-        return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-    };
-
-    if (loading) {
-        return (
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
-                <p style={{ color: 'var(--text-muted)', fontSize: '1.1rem' }}>Loading workspace data...</p>
-            </div>
-        );
-    }
-
+    const needSlot = preview && mode === 'file' && !preview.slot;
+    const card = { padding: '1rem', cursor: 'pointer', border: '1px solid var(--glass-border)', borderRadius: 8 };
     return (
-        <div style={{ maxWidth: '900px', margin: '0 auto', padding: '2rem 1rem' }}>
-            <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-                <h1 style={{ fontSize: '1.75rem', margin: '0 0 0.5rem 0' }}>Madden 08 Editor</h1>
-                <p style={{ color: 'var(--text-muted)', margin: 0 }}>
-                    Create a workspace session to start editing game data files.
-                </p>
-            </div>
+        <div style={{ maxWidth: 900, margin: '0 auto', padding: '1.5rem 1rem', overflow: 'auto', height: '100%' }}>
+            <h1 style={{ fontSize: '1.6rem', margin: '0 0 0.25rem' }}>Madden 08 Editor</h1>
+            <p style={{ opacity: 0.8, marginTop: 0 }}>Game data: {settings.folders.dataDir} · <a href="#/" onClick={e => { e.preventDefault(); setSettings({ ...settings, data: { ...settings.data, ok: false } }); }}>change folders</a></p>
+            {error && <div style={{ padding: '0.6rem 0.8rem', marginBottom: '1rem', background: 'rgba(239,68,68,0.15)', borderRadius: 8, color: '#f87171' }}>{error}</div>}
 
-            {error && (
-                <div style={{
-                    padding: '0.75rem 1rem',
-                    marginBottom: '1.5rem',
-                    background: 'rgba(239, 68, 68, 0.15)',
-                    border: '1px solid rgba(239, 68, 68, 0.3)',
-                    borderRadius: '8px',
-                    color: '#f87171'
-                }}>
-                    {error}
+            {creating ? (
+                <div className="glass-panel" style={{ padding: '1rem' }}>
+                    <b>Copying your game data into a new workspace…</b>
+                    <div style={{ height: 6, background: 'rgba(255,255,255,0.1)', borderRadius: 3, margin: '0.6rem 0' }}>
+                        <div style={{ height: '100%', width: `${100 * (creating.progress.copiedFiles || 0) / Math.max(1, creating.progress.totalFiles)}%`, background: 'var(--accent-color)', borderRadius: 3 }} />
+                    </div>
+                    <div style={{ fontSize: '0.85rem', opacity: 0.8 }}>{creating.progress.copiedFiles}/{creating.progress.totalFiles} files {creating.progress.currentFile && `· ${creating.progress.currentFile}`}</div>
+                    <button className="btn btn-secondary" style={{ marginTop: '0.6rem' }} onClick={() => workspaceApi.cancelCreate(creating.id)}>Cancel</button>
                 </div>
-            )}
-
-            {/* Start New Session */}
-            <section style={{ marginBottom: '2rem' }}>
-                <h2 style={{ margin: '0 0 1rem 0', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontSize: '0.85rem' }}>
-                    Start New Session
-                </h2>
-                <div style={{
-                    display: 'grid',
-                    gridTemplateColumns: sources.length > 1 ? 'repeat(auto-fit, minmax(350px, 1fr))' : '1fr',
-                    gap: '1rem'
-                }}>
-                    {sources.map(source => (
-                        <div
-                            key={source.name}
-                            className="glass-panel"
-                            style={{
-                                padding: '1.5rem',
-                                cursor: copyingSource ? 'default' : 'pointer',
-                                transition: 'all 0.15s ease',
-                                opacity: copyingSource && copyingSource !== source.name ? 0.5 : 1
-                            }}
-                            onClick={() => !copyingSource && handleCreate(source.name)}
-                            onMouseEnter={e => { if (!copyingSource) e.currentTarget.style.borderColor = 'var(--accent-color)'; }}
-                            onMouseLeave={e => e.currentTarget.style.borderColor = ''}
-                        >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                                <div>
-                                    <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '1.2rem' }}>
-                                        {source.name === 'modded' ? 'Modded (JINX 2025)' : 'Original (2007)'}
-                                    </h3>
-                                    <p style={{ color: 'var(--text-muted)', margin: '0 0 0.75rem 0', fontSize: '0.9rem' }}>
-                                        {source.name === 'modded'
-                                            ? 'Community-modded data with updated rosters, portraits, and playbooks.'
-                                            : 'Factory original game data as shipped in 2007.'}
-                                    </p>
-                                </div>
-                                <span style={{
-                                    padding: '0.25rem 0.5rem',
-                                    borderRadius: '4px',
-                                    fontSize: '0.75rem',
-                                    fontWeight: '600',
-                                    background: source.name === 'modded'
-                                        ? 'rgba(168, 85, 247, 0.2)' : 'rgba(59, 130, 246, 0.2)',
-                                    color: source.name === 'modded' ? '#c084fc' : '#60a5fa'
-                                }}>
-                                    {source.name}
-                                </span>
-                            </div>
-
-                            <div style={{
-                                display: 'flex',
-                                gap: '1rem',
-                                fontSize: '0.8rem',
-                                color: 'var(--text-muted)',
-                                marginBottom: '0.75rem'
-                            }}>
-                                <span>{source.fileCount} files</span>
-                                <span>{source.totalSizeFormatted}</span>
-                            </div>
-
-                            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                {source.hasDbTemplates && (
-                                    <span style={featureBadgeStyle('#4ade80')}>Roster</span>
-                                )}
-                                {source.hasGameData && (
-                                    <span style={featureBadgeStyle('#60a5fa')}>Playbooks</span>
-                                )}
-                                {source.hasPortraits && (
-                                    <span style={featureBadgeStyle('#facc15')}>Portraits</span>
-                                )}
-                            </div>
-
-                            {/* Copy Progress Bar */}
-                            {copyingSource === source.name && (
-                                <div style={{ marginTop: '1rem' }}>
-                                    <div style={{
-                                        height: '6px',
-                                        background: 'rgba(255,255,255,0.1)',
-                                        borderRadius: '3px',
-                                        overflow: 'hidden',
-                                        marginBottom: '0.5rem'
-                                    }}>
-                                        <div style={{
-                                            height: '100%',
-                                            width: copyProgress
-                                                ? `${(copyProgress.copiedFiles / copyProgress.totalFiles) * 100}%`
-                                                : '0%',
-                                            background: 'var(--accent-color)',
-                                            borderRadius: '3px',
-                                            transition: 'width 0.3s ease'
-                                        }} />
-                                    </div>
-                                    <div style={{
-                                        fontSize: '0.8rem',
-                                        color: 'var(--accent-color)',
-                                        display: 'flex',
-                                        justifyContent: 'space-between'
-                                    }}>
-                                        <span>
-                                            Copying files... {copyProgress ? `${copyProgress.copiedFiles}/${copyProgress.totalFiles}` : '0/?'}
-                                        </span>
-                                        {copyProgress?.currentFile && (
-                                            <span style={{ color: 'var(--text-muted)', maxWidth: '200px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                {copyProgress.currentFile}
-                                                {copyProgress.currentFileSize > 0 && ` (${formatSize(copyProgress.currentFileSize)})`}
-                                            </span>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
+            ) : (<>
+                <h2 style={{ fontSize: '0.85rem', textTransform: 'uppercase', opacity: 0.7 }}>Start a workspace</h2>
+                <p style={{ fontSize: '0.85rem', opacity: 0.8, marginTop: 0 }}>A workspace is a full copy of your game data (several GB). You edit the copy; your game only changes when you use Install to Game.</p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.75rem' }}>
+                    {MODES.map(m => (
+                        <div key={m.mode} className="glass-panel" style={{ ...card, borderColor: mode === m.mode ? 'var(--accent-color)' : undefined }} onClick={() => choose(m.mode)}>
+                            <h3 style={{ margin: '0 0 0.4rem' }}>{m.title}</h3>
+                            <div style={{ fontSize: '0.85rem', opacity: 0.85 }}>{m.text}</div>
                         </div>
                     ))}
                 </div>
-            </section>
 
-            {/* Resume Session */}
-            {workspaces.length > 0 && (
-                <section style={{ marginBottom: '2rem' }}>
-                    <h2 style={{ margin: '0 0 1rem 0', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', fontSize: '0.85rem' }}>
-                        Resume Session ({workspaces.length})
-                    </h2>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                        {workspaces.map(ws => (
-                            <div
-                                key={ws.id}
-                                className="glass-panel"
-                                style={{
-                                    padding: '1rem 1.25rem',
-                                    display: 'flex',
-                                    justifyContent: 'space-between',
-                                    alignItems: 'center',
-                                    cursor: activatingWorkspace ? 'default' : 'pointer',
-                                    opacity: activatingWorkspace && activatingWorkspace !== ws.id ? 0.5 : 1
-                                }}
-                                onClick={() => !activatingWorkspace && handleActivate(ws.id)}
-                                onMouseEnter={e => { if (!activatingWorkspace) e.currentTarget.style.borderColor = 'var(--accent-color)'; }}
-                                onMouseLeave={e => e.currentTarget.style.borderColor = ''}
-                            >
-                                <div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.25rem' }}>
-                                        <span style={{ fontWeight: '600' }}>
-                                            {ws.source === 'modded' ? 'Modded' : 'Original'} Session
-                                        </span>
-                                        <span style={{
-                                            padding: '0.125rem 0.375rem',
-                                            borderRadius: '3px',
-                                            fontSize: '0.7rem',
-                                            fontWeight: '600',
-                                            background: ws.source === 'modded'
-                                                ? 'rgba(168, 85, 247, 0.2)' : 'rgba(59, 130, 246, 0.2)',
-                                            color: ws.source === 'modded' ? '#c084fc' : '#60a5fa'
-                                        }}>
-                                            {ws.source}
-                                        </span>
-                                        <span style={{
-                                            fontSize: '0.75rem',
-                                            color: 'var(--text-muted)'
-                                        }}>
-                                            {ws.fileCount} files | {ws.totalSizeFormatted}
-                                        </span>
-                                    </div>
-                                    <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                                        {formatDate(ws.created)}
-                                    </span>
-                                </div>
-
-                                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                                    {activatingWorkspace === ws.id ? (
-                                        <span style={{ color: 'var(--accent-color)', fontSize: '0.85rem' }}>Activating...</span>
-                                    ) : (
-                                        <>
-                                            <button
-                                                className="btn btn-primary"
-                                                style={{ fontSize: '0.8rem', padding: '0.375rem 0.75rem' }}
-                                                onClick={(e) => { e.stopPropagation(); handleActivate(ws.id); }}
-                                            >
-                                                Resume
-                                            </button>
-                                            <button
-                                                className="btn btn-secondary"
-                                                style={{ fontSize: '0.8rem', padding: '0.375rem 0.75rem', color: '#f87171' }}
-                                                onClick={(e) => { e.stopPropagation(); handleDelete(ws.id); }}
-                                            >
-                                                Delete
-                                            </button>
-                                        </>
-                                    )}
-                                </div>
+                {mode && (
+                    <div className="glass-panel" style={{ padding: '1rem', marginTop: '0.75rem' }}>
+                        {MODES.find(m => m.mode === mode).ask && (
+                            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.6rem' }}>
+                                <input style={{ flex: 1, padding: '0.4rem' }} placeholder={MODES.find(m => m.mode === mode).ask + ' (e.g. C:\\Users\\you\\Downloads\\MyMod.ros)'}
+                                    value={path} onChange={e => { setPath(e.target.value); setPreview(null); }} />
+                                <button className="btn btn-secondary" disabled={busy || !path} onClick={() => doPreview(mode, path)}>Check</button>
                             </div>
-                        ))}
+                        )}
+                        {mode === 'folder' && samples.length > 0 && (
+                            <div style={{ fontSize: '0.8rem', marginBottom: '0.5rem' }}>Bundled sample folders: {samples.map(s => (
+                                <a key={s.name} href="#/" style={{ marginRight: '0.6rem' }} onClick={e => { e.preventDefault(); setPath(s.path); doPreview('folder', s.path); }}>{s.name}</a>))}
+                            </div>
+                        )}
+                        {busy && !preview && <div style={{ opacity: 0.8 }}>Checking…</div>}
+                        {preview && (<>
+                            <div>{preview.fileCount} files · {size(preview.totalBytes)} · free space {size(preview.freeBytes)}</div>
+                            {!preview.enough && <div style={{ color: '#f87171' }}>Not enough free space (needs the copy plus 1 GB spare). Free some space or change the workspaces folder.</div>}
+                            {preview.fallbacks.length > 0 && <div style={{ fontSize: '0.85rem' }}>Not in your game data folder, so copied from the install folder: {preview.fallbacks.join(', ')}</div>}
+                            {preview.skipped.length > 0 && <details style={{ fontSize: '0.8rem', opacity: 0.85 }}><summary>{preview.skipped.length} files not copied (backups made by tools)</summary>{preview.skipped.map(s => <div key={s}>{s}</div>)}</details>}
+                            {needSlot && (
+                                <div style={{ marginTop: '0.5rem' }}>
+                                    <b>Which file does it replace?</b>{' '}
+                                    <select value={slot} onChange={e => setSlot(e.target.value)}>
+                                        <option value="">Choose…</option>
+                                        {preview.slotChoices.map(c => <option key={c} value={c}>{c === 'new' ? 'Add as a new file' : c}</option>)}
+                                    </select>
+                                </div>
+                            )}
+                            {preview.slot && mode === 'file' && <div style={{ fontSize: '0.85rem' }}>Replaces: {preview.slot}</div>}
+                            <button className="btn btn-primary" style={{ marginTop: '0.6rem' }} disabled={!preview.enough || (needSlot && !slot)} onClick={create}>Create workspace</button>
+                        </>)}
                     </div>
-                </section>
-            )}
+                )}
 
-            {/* Manual Load */}
-            <section>
-                <div style={{
-                    padding: '1rem 1.25rem',
-                    border: '1px dashed var(--glass-border)',
-                    borderRadius: '8px',
-                    textAlign: 'center',
-                    cursor: 'pointer'
-                }}
-                    onClick={onManualLoad}
-                    onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-color)'}
-                    onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--glass-border)'}
-                >
-                    <p style={{ margin: '0 0 0.25rem 0', fontWeight: '500' }}>Manual File Load</p>
-                    <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                        Load individual .ros, .fra, .db, or .dat files without a workspace session.
-                    </p>
-                </div>
-            </section>
+                <h2 style={{ fontSize: '0.85rem', textTransform: 'uppercase', opacity: 0.7, marginTop: '1.5rem' }}>Your workspaces</h2>
+                {workspaces.length === 0 ? <div style={{ opacity: 0.7 }}>None yet.</div> : workspaces.map(w => (
+                    <div key={w.id} className="glass-panel" style={{ padding: '0.7rem 1rem', marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div>
+                            <div style={{ fontWeight: 600 }}>{w.description || w.id} {w.legacy && <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>(older workspace)</span>}</div>
+                            <div style={{ fontSize: '0.8rem', opacity: 0.75 }}>{new Date(w.created).toLocaleString()} · {w.fileCount} files · {w.totalSizeFormatted}</div>
+                        </div>
+                        <div style={{ display: 'flex', gap: '0.4rem' }}>
+                            <button className="btn btn-primary" disabled={busy} onClick={() => open(w.id)}>Open</button>
+                            {w.legacy && <button className="btn btn-secondary" disabled={busy} title="Moves it to the workspaces folder and copies in whatever it lacks from your game (keeps its own files)"
+                                onClick={async () => { setBusy(true); setError(null); try { await workspaceApi.upgrade(w.id); await refresh(); } catch (e) { setError(errText(e)); } finally { setBusy(false); } }}>Upgrade to full</button>}
+                            <button className="btn btn-secondary" disabled={busy} onClick={() => remove(w)}>Delete</button>
+                        </div>
+                    </div>
+                ))}
+            </>)}
         </div>
     );
 }
-
-const featureBadgeStyle = (color) => ({
-    padding: '0.125rem 0.5rem',
-    borderRadius: '4px',
-    fontSize: '0.75rem',
-    fontWeight: '500',
-    background: `${color}22`,
-    color: color,
-    border: `1px solid ${color}44`
-});
-
-export default WorkspacePicker;
