@@ -19,13 +19,15 @@ public static class WorkspaceBaseline
         return Convert.ToHexString(SHA256.HashData(s));
     }
 
-    /// <summary>SHA-256 of every top-level file except the manifest (subfolders such as _extracted are ignored).</summary>
+    /// <summary>SHA-256 of every workspace file, recursively, keyed by relative path ('\\' separators);
+    /// bookkeeping (workspace.json, folders starting with '_') is ignored.</summary>
     public static Dictionary<string, string> HashFolder(string dir) =>
-        Directory.GetFiles(dir)
-            .Where(f => !Path.GetFileName(f).Equals(ManifestFile, StringComparison.OrdinalIgnoreCase))
-            .ToDictionary(f => Path.GetFileName(f), Sha256, StringComparer.OrdinalIgnoreCase);
+        Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories)
+            .Select(f => (full: f, rel: Path.GetRelativePath(dir, f).Replace('/', '\\')))
+            .Where(x => !WorkspaceCopyRules.IsBookkeeping(x.rel))
+            .ToDictionary(x => x.rel, x => Sha256(x.full), StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Top-level files whose content differs from the baseline (new files count as changed).</summary>
+    /// <summary>Files (relative paths) whose content differs from the baseline (new files count as changed).</summary>
     public static List<string> ChangedFiles(string workspaceDir, WorkspaceManifest m) =>
         HashFolder(workspaceDir)
             .Where(kv => !m.SourceHashes.TryGetValue(kv.Key, out var h) || !h.Equals(kv.Value, StringComparison.OrdinalIgnoreCase))
